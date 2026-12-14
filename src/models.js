@@ -28,27 +28,37 @@ export function makeLabelTexture(text, color, size = 256) {
   return tex;
 }
 
-export function createBonus(ev) {
+// Геометрия, материалы и текстуры подписей общие для всех колец (колец за раунд много).
+const bonusCache = { geo: null, mat: {}, label: {} };
+function bonusShared(isMul, text) {
+  if (!bonusCache.geo) bonusCache.geo = { ring: new THREE.TorusGeometry(2.6, 0.3, 10, 32), core: new THREE.CircleGeometry(2.35, 32) };
+  const key = isMul ? 'mul' : 'add';
+  const color = isMul ? 0xffc23d : 0x37e6a0;
+  bonusCache.mat[key] ??= {
+    ring: new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.4 }),
+    core: new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }),
+  };
+  bonusCache.label[text] ??= new THREE.SpriteMaterial({ map: makeLabelTexture(text, isMul ? '#ffd76a' : '#7dffc6'), depthWrite: false });
+  return { geo: bonusCache.geo, mat: bonusCache.mat[key], label: bonusCache.label[text] };
+}
+
+export function createBonus(ev, { lod = 'high' } = {}) {
   const g = new THREE.Group();
   const isMul = ev.kind === 'mul';
-  const color = isMul ? 0xffc23d : 0x37e6a0;
   const text = isMul ? `x${ev.value}` : `+${ev.value}`;
+  const sh = bonusShared(isMul, text);
 
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(2.6, 0.3, 10, 32),
-    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.4 })
-  );
+  const ring = new THREE.Mesh(sh.geo.ring, sh.mat.ring);
   ring.rotation.y = Math.PI / 2;
   g.add(ring);
 
-  const core = new THREE.Mesh(
-    new THREE.CircleGeometry(2.35, 32),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
-  );
+  // на телефонах без полупрозрачной заливки: на одно обращение к видеокарте меньше на кольцо
+  const core = new THREE.Mesh(sh.geo.core, sh.mat.core);
   core.rotation.y = Math.PI / 2;
+  core.visible = lod !== 'low';
   g.add(core);
 
-  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabelTexture(text, isMul ? '#ffd76a' : '#7dffc6'), depthWrite: false }));
+  const label = new THREE.Sprite(sh.label);
   label.scale.set(5, 2.5, 1);
   label.position.y = 4.2;
   g.add(label);

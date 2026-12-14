@@ -279,13 +279,19 @@ function startRound() {
 
   for (const e of round.events) {
     if (e.type === 'bonus') {
-      const b = createBonus(e);
+      const b = createBonus(e, { lod: LOW ? 'low' : 'high' });
       b.position.set(e.x, e.y, 0);
       scene.add(b); roundObjects.push(b);
       bonuses.push({ ev: e, obj: b, taken: false, fade: 0 });
     } else {
       rockets.push({ ev: e, obj: null, spawned: false, done: false, passed: false, from: new THREE.Vector3(), vel: new THREE.Vector3(), prev: new THREE.Vector3() });
     }
+  }
+  for (const d of round.decoys) {
+    const b = createBonus(d, { lod: LOW ? 'low' : 'high' });
+    b.position.set(d.x, d.y, 0);
+    scene.add(b); roundObjects.push(b);
+    bonuses.push({ ev: d, obj: b, taken: false, fade: 0 });
   }
   for (const s of round.ships) {
     const ship = createShip({ lod: LOW ? 'low' : 'high' });
@@ -513,8 +519,14 @@ function update(dt, time) {
       // кольца появляются по мере приближения, чтобы не раскрывать маршрут заранее
       const ahead = b.ev.x - planeX;
       const appear = THREE.MathUtils.clamp((VIEW_AHEAD - ahead) / 25, 0, 1);
-      b.obj.visible = appear > 0;
-      b.obj.scale.setScalar(0.2 + 0.8 * appear);
+      // обманка в последний момент (≈0.3 с) лопается в искры, чтобы не загораживать камеру
+      const pop = b.ev.decoy ? THREE.MathUtils.clamp(ahead / 7, 0, 1) : 1;
+      if (b.ev.decoy && pop === 0 && !b.popped) {
+        b.popped = true;
+        burst(b.obj.position, b.ev.kind === 'mul' ? 0xffc23d : 0x37e6a0, LOW ? 6 : 12, { speed: 6, size: 0.3, life: 0.5, gravity: -2, carry: planeV * 0.6 });
+      }
+      b.obj.visible = appear > 0 && pop > 0;
+      b.obj.scale.setScalar((0.2 + 0.8 * appear) * pop);
       ring.rotation.x += dt * 1.5;
       b.obj.position.y = b.ev.y + Math.sin(time * 2 + b.ev.x) * 0.15;
     } else if (b.fade < 1) {
@@ -524,6 +536,11 @@ function update(dt, time) {
       ring.scale.setScalar(1 - b.fade * 0.8);
       core.scale.setScalar(1 - b.fade * 0.8);
       ring.rotation.x += dt * 12;
+      if (!b.ownMat) {
+        // материалы общие для всех колец — перед затуханием даём собранному кольцу свои копии
+        b.ownMat = true;
+        ring.material = ring.material.clone(); core.material = core.material.clone(); label.material = label.material.clone();
+      }
       for (const m of [ring.material, core.material, label.material]) { m.transparent = true; m.opacity = 1 - b.fade * b.fade; }
       label.position.y = 4.2 + b.fade * 2.5;
       if (b.fade >= 1) b.obj.visible = false;

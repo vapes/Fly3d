@@ -120,13 +120,15 @@ export function landingChance(speedKey) {
 }
 
 // Полный раунд: события + исход + расположение кораблей.
-export function generateRound(speedKey, seed = randomSeed()) {
+// layout: false — только исход (для быстрой проверки математики), без расстановки кораблей и колец.
+export function generateRound(speedKey, seed = randomSeed(), { layout = true } = {}) {
   const cfg = SPEEDS[speedKey];
   const r = rng(seed);
   const flight = simulateFlight(r, cfg);
   // перед посадкой самолёт не маневрирует — убираем промахи рядом с точкой касания (на выигрыш не влияют)
   flight.events = flight.events.filter((e) => e.type !== 'miss' || e.x < flight.landX - 30);
   const win = r() < landingChance(speedKey);
+  if (!layout) return { seed, speed: speedKey, events: flight.events, finalMult: flight.finalMult, landX: flight.landX, win, payoutMult: win ? flight.finalMult : 0 };
 
   // Дополнительные ракеты-промахи посередине между событиями. Добавляются после того,
   // как исход решён, поэтому на множитель и шанс выигрыша не влияют.
@@ -162,6 +164,25 @@ export function generateRound(speedKey, seed = randomSeed()) {
   }
   ships.sort((a, b) => a.x - b.x);
 
+  // Кольца-обманки на разных высотах: в каждой точке маршрута несколько колец,
+  // и заранее не видно, через какое пройдёт самолёт. Самолёт их не задевает.
+  const decoys = [];
+  const LO = DECK_Y + 4.5, HI = DECK_Y + 27, CLEAR = 7;
+  const bonusAt = new Set(flight.events.filter((e) => e.type === 'bonus').map((e) => e.x));
+  for (let x = FIRST_EVENT_X; x < flight.landX + 140; x += STEP) {
+    const isBonus = bonusAt.has(x);
+    const n = isBonus ? 1 + (r() < 0.5 ? 1 : 0) : r() < 0.15 ? 0 : 1 + (r() < 0.45 ? 1 : 0);
+    const taken = isBonus ? [flight.events.find((e) => e.x === x && e.type === 'bonus').y] : [];
+    for (let k = 0, tries = 0; k < n && tries < 20; tries++) {
+      const yy = LO + r() * (HI - LO);
+      if ([x - 3, x, x + 3].some((t) => Math.abs(y(t) - yy) < CLEAR)) continue; // слишком близко к траектории
+      if (taken.some((v) => Math.abs(v - yy) < 6.5)) continue;                   // не налезать на другие кольца
+      taken.push(yy);
+      decoys.push({ x, y: yy, ...pickBonus(r, cfg), decoy: true });
+      k++;
+    }
+  }
+
   return {
     seed,
     speed: speedKey,
@@ -172,6 +193,7 @@ export function generateRound(speedKey, seed = randomSeed()) {
     win,
     payoutMult: win ? flight.finalMult : 0,
     ships,
+    decoys,
   };
 }
 
