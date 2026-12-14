@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SPEEDS, DECK_Y, generateRound, buildPath, landingChance, MAX_MULT } from './game.js';
+import { SPEEDS, DECK_Y, generateRound, buildPath, laneSampler, landingChance, MAX_MULT } from './game.js';
 import { createBonus, createRocket, createCloud } from './models.js';
 import { createShip } from './ship.js';
 import { createPlane, animatePlane } from './plane.js';
@@ -275,12 +275,13 @@ function startRound() {
   round = generateRound(store.speed, forced ? Number(forced) : undefined);
   path = buildPath(round).map(([x, y], i, arr) => [x, i === 0 || (round.win && i >= arr.length - 2) ? Math.max(y, PLANE_GROUND) : y]);
   touchX = path[path.length - 2][0];
+  pathZ = laneSampler(round.lane);
   ui.seed.textContent = `раунд #${round.seed.toString(16)}`;
 
   for (const e of round.events) {
     if (e.type === 'bonus') {
       const b = createBonus(e, { lod: LOW ? 'low' : 'high' });
-      b.position.set(e.x, e.y, 0);
+      b.position.set(e.x, e.y, e.z ?? 0);
       scene.add(b); roundObjects.push(b);
       bonuses.push({ ev: e, obj: b, taken: false, fade: 0 });
     } else {
@@ -289,7 +290,7 @@ function startRound() {
   }
   for (const d of round.decoys) {
     const b = createBonus(d, { lod: LOW ? 'low' : 'high' });
-    b.position.set(d.x, d.y, 0);
+    b.position.set(d.x, d.y, d.z ?? 0);
     scene.add(b); roundObjects.push(b);
     bonuses.push({ ev: d, obj: b, taken: false, fade: 0 });
   }
@@ -307,6 +308,7 @@ function startRound() {
   renderUI();
 }
 
+let pathZ = () => 0; // боковое смещение маршрута (кольца не на одной линии)
 function pathY(x) {
   if (!path) return PLANE_GROUND;
   if (x <= path[0][0]) return path[0][1];
@@ -419,7 +421,7 @@ function update(dt, time) {
         r.spawned = true;
         r.startX = planeX;
         // подлёт одинаковый для попадания и промаха: снизу-спереди, со стороны, противоположной уклонению
-        r.from.set(r.ev.x + 30, -2, -dodgeSide(r.ev) * 26);
+        r.from.set(r.ev.x + 30, -2, pathZ(r.ev.x) - dodgeSide(r.ev) * 26);
         r.obj = createRocket();
         scene.add(r.obj); roundObjects.push(r.obj);
         sfx.rocketLaunch();
@@ -445,8 +447,8 @@ function update(dt, time) {
         // попадание: цель — где самолёт окажется с учётом короткого рывка;
         // промах: цель — где он был бы без манёвра (а он уходит далеко в сторону)
         const dz = dodgeAt(r.ev.x);
-        const to = miss ? new THREE.Vector3(r.ev.x, pathY(r.ev.x) - 0.6, 0) : new THREE.Vector3(r.ev.x, r.ev.y + dz.y, dz.z);
-        const ctrl = new THREE.Vector3((r.from.x + to.x) / 2 + 10, to.y + 8, r.from.z * 0.5);
+        const to = miss ? new THREE.Vector3(r.ev.x, pathY(r.ev.x) - 0.6, pathZ(r.ev.x)) : new THREE.Vector3(r.ev.x, r.ev.y + dz.y, pathZ(r.ev.x) + dz.z);
+        const ctrl = new THREE.Vector3((r.from.x + to.x) / 2 + 10, to.y + 8, (r.from.z + to.z) * 0.5);
         const p = new THREE.Vector3()
           .copy(r.from).multiplyScalar((1 - k) ** 2)
           .addScaledVector(ctrl, 2 * (1 - k) * k)
@@ -466,8 +468,8 @@ function update(dt, time) {
     const dodge = dodgeAt(planeX);
     const y = pathY(planeX) + dodge.y;
     const slope = (pathY(planeX + 1.5) + dodgeAt(planeX + 1.5).y - pathY(planeX - 1.5) - dodgeAt(planeX - 1.5).y) / 3;
-    const dzdx = (dodgeAt(planeX + 1).z - dodgeAt(planeX - 1).z) / 2;
-    plane.position.set(planeX, y, dodge.z);
+    const dzdx = (dodgeAt(planeX + 1).z + pathZ(planeX + 1) - dodgeAt(planeX - 1).z - pathZ(planeX - 1)) / 2;
+    plane.position.set(planeX, y, pathZ(planeX) + dodge.z);
     const pitchTarget = Math.atan(slope) * 0.9;
     const pitchErr = pitchTarget - plane.rotation.z;
     plane.rotation.z = THREE.MathUtils.lerp(plane.rotation.z, pitchTarget, Math.min(1, dt * 8));
@@ -496,8 +498,8 @@ function update(dt, time) {
       splashed = true;
       sfx.splash();
       shake = 0.6;
-      burst(new THREE.Vector3(planeX, 0.5, 0), 0xffffff, 50, { speed: 15, size: 0.5, life: 1.4, gravity: -20, spread: -2 });
-      burst(new THREE.Vector3(planeX, 0.5, 0), 0x7fd3ff, 30, { speed: 11, size: 0.5, life: 1.2, gravity: -20, spread: -2 });
+      burst(new THREE.Vector3(planeX, 0.5, plane.position.z), 0xffffff, 50, { speed: 15, size: 0.5, life: 1.4, gravity: -20, spread: -2 });
+      burst(new THREE.Vector3(planeX, 0.5, plane.position.z), 0x7fd3ff, 30, { speed: 11, size: 0.5, life: 1.2, gravity: -20, spread: -2 });
     }
     if (state === 'crashed' && splashed) {
       plane.position.y = Math.min(plane.position.y, y);

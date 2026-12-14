@@ -154,7 +154,11 @@ export function generateRound(speedKey, seed = randomSeed(), { layout = true } =
   // позади — корабли, над которыми самолёт пролетает высоко
   const y = pathSampler({ events: flight.events, win, landX: flight.landX });
   const clear = (x) => {
-    for (let t = x - SHIP_STERN - 4; t <= x + SHIP_BOW + 4; t += 3) if (y(t) - DECK_Y < 6.5) return false;
+    for (let t = x - SHIP_STERN - 4; t <= x + SHIP_BOW + 4; t += 3) {
+      // над надстройкой с мачтой (сбоку от оси, а самолёт смещается вбок) нужен больший запас
+      const need = t > x - 5 && t < x + 9 ? 13 : 6.5;
+      if (y(t) - DECK_Y < need) return false;
+    }
     return true;
   };
   const FIRST_SHIP = 12 + 125;             // не слишком близко к стартовому кораблю
@@ -163,6 +167,19 @@ export function generateRound(speedKey, seed = randomSeed(), { layout = true } =
     else x -= 6;                           // самолёт здесь слишком низко — сдвигаем корабль назад
   }
   ships.sort((a, b) => a.x - b.x);
+
+  // Боковое смещение маршрута: кольца не на одной линии, самолёт плавно перекладывается
+  // от кольца к кольцу. К финалу возвращается на ось кораблей (и при выигрыше, и при проигрыше).
+  const lane = [[FIRST_EVENT_X - 18, 0]];
+  let lz = 0;
+  for (let x = FIRST_EVENT_X; x < flight.landX - 45; x += STEP) {
+    lz = Math.max(-6.5, Math.min(6.5, lz + (r() - 0.5) * 9));
+    lane.push([x, Math.round(lz * 100) / 100]);
+  }
+  lane.push([Math.max(lane[lane.length - 1][0] + 12, flight.landX - 30), 0]);
+  const z = laneSampler(lane);
+  for (const e of flight.events) if (e.type === 'bonus') e.z = z(e.x);
+  const decoyZ = (x) => Math.max(-10, Math.min(10, z(x) + (r() < 0.5 ? -1 : 1) * (3 + r() * 5)));
 
   // Кольца-обманки: рядом с частью колец висит второе — выше или ниже траектории (50/50),
   // так что по кольцам заранее не понять, куда полетит самолёт. Самолёт их не задевает.
@@ -179,7 +196,7 @@ export function generateRound(speedKey, seed = randomSeed(), { layout = true } =
     if (x >= endX) {
       // за финалом кольца продолжают «маршрут», как будто полёт идёт дальше
       fakeY = Math.min(MAX_Y - 4, Math.max(minY(x) + 2, fakeY + (r() - 0.6) * 7));
-      if (r() < 0.75) decoys.push({ x, y: fakeY, ...pickBonus(r, cfg), decoy: true });
+      if (r() < 0.75) decoys.push({ x, y: fakeY, z: (r() - 0.5) * 14, ...pickBonus(r, cfg), decoy: true });
       continue;
     }
     if (r() >= chance) continue;
@@ -190,7 +207,7 @@ export function generateRound(speedKey, seed = randomSeed(), { layout = true } =
     // сторона 50/50; когда самолёт низко и снизу места нет, обманку сверху ставим реже,
     // иначе «самолёт всегда в нижнем кольце» снова стало бы правилом
     const up = canBelow ? r() < 0.5 : r() < 0.12;
-    if (up ? canAbove : canBelow) decoys.push({ x, y: up ? above : below, ...pickBonus(r, cfg), decoy: true });
+    if (up ? canAbove : canBelow) decoys.push({ x, y: up ? above : below, z: decoyZ(x), ...pickBonus(r, cfg), decoy: true });
   }
 
   return {
@@ -204,6 +221,23 @@ export function generateRound(speedKey, seed = randomSeed(), { layout = true } =
     payoutMult: win ? flight.finalMult : 0,
     ships,
     decoys,
+    lane,
+  };
+}
+
+// Боковое смещение маршрута в точке x (плавная интерполяция между точками).
+export function laneSampler(lane) {
+  return (x) => {
+    if (!lane || !lane.length || x <= lane[0][0]) return 0;
+    for (let i = 1; i < lane.length; i++) {
+      const [x1, z1] = lane[i];
+      if (x <= x1) {
+        const [x0, z0] = lane[i - 1];
+        const s = (1 - Math.cos(Math.PI * (x - x0) / (x1 - x0))) / 2;
+        return z0 + (z1 - z0) * s;
+      }
+    }
+    return lane[lane.length - 1][1];
   };
 }
 
