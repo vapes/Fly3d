@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SPEEDS, DECK_Y, generateRound, buildPath, landingChance, MAX_MULT } from './game.js';
-import { createPlane, createShip, createBonus, createRocket, createCloud } from './models.js';
+import { createShip, createBonus, createRocket, createCloud } from './models.js';
+import { createPlane, animatePlane } from './plane.js';
 import { Sfx } from './audio.js';
 
 // ================= Рендер и сцена =================
@@ -217,7 +218,7 @@ let state = 'idle'; // idle | flying | landed | crashed
 let round = null, path = null;
 let touchX = 0, planeX = 0, planeV = 0, mult = 1, nextEvent = 0, endTimer = 0;
 let rockets = [], bonuses = [], ships = [];
-let shake = 0, smoke = 0, splashed = false;
+let shake = 0, smoke = 0, splashed = false, exhaustTimer = 0;
 
 function clearRound() {
   for (const o of roundObjects) scene.remove(o);
@@ -379,9 +380,26 @@ function update(dt, time) {
     const y = pathY(planeX);
     const slope = (pathY(planeX + 1.5) - pathY(planeX - 1.5)) / 3;
     plane.position.set(planeX, y, 0);
-    plane.rotation.z = THREE.MathUtils.lerp(plane.rotation.z, Math.atan(slope) * 0.9, Math.min(1, dt * 8));
+    const pitchTarget = Math.atan(slope) * 0.9;
+    const pitchErr = pitchTarget - plane.rotation.z;
+    plane.rotation.z = THREE.MathUtils.lerp(plane.rotation.z, pitchTarget, Math.min(1, dt * 8));
+    const prevBank = plane.rotation.x;
     plane.rotation.x = Math.sin(time * 1.3) * 0.06 + (smoke > 0 ? Math.sin(time * 18) * 0.12 * smoke : 0);
-    plane.userData.prop.rotation.x += dt * (state === 'flying' ? 50 : planeV * 1.5);
+    const flyingNow = state === 'flying';
+    animatePlane(plane, dt, time, {
+      spin: flyingNow ? 55 : 10 + planeV * 1.5,
+      pitchCmd: THREE.MathUtils.clamp(pitchErr * 6, -1, 1),
+      rollCmd: THREE.MathUtils.clamp((prevBank - plane.rotation.x) / Math.max(dt, 1e-3) * 2, -1, 1),
+      wind: THREE.MathUtils.clamp(planeV / 30, 0, 1),
+    });
+    // выхлоп мотора
+    exhaustTimer -= dt;
+    if (flyingNow && exhaustTimer <= 0 && plane.position.y > 1) {
+      exhaustTimer = 0.07;
+      for (const pt of plane.userData.exhaust) {
+        burst(plane.localToWorld(pt.clone()), 0x8a8a8a, 1, { speed: 0.8, size: 0.22, life: 0.6, gravity: 1.5, carry: planeV * 0.6 });
+      }
+    }
     if (smoke > 0) { smoke -= dt; if (Math.random() < 0.7) burst(plane.position.clone().add(new THREE.Vector3(-3, 0.5, 0)), 0x444444, 1, { speed: 2, size: 0.8, life: 0.7, gravity: 2, carry: planeV * 0.75 }); }
 
     if (state === 'crashed' && !splashed && y < 0.9) {
@@ -401,7 +419,7 @@ function update(dt, time) {
     }
   } else {
     // ожидание: самолёт стоит, винт крутится на холостых
-    plane.userData.prop.rotation.x += dt * 8;
+    animatePlane(plane, dt, time, { spin: 9, wind: 0.05 });
   }
 
   // бонусы
@@ -478,6 +496,13 @@ function updateCamera(dt, time) {
   // лёгкий крен камеры вместе с самолётом в виде сзади
   camera.rotateZ(-plane.rotation.x * 0.5 * chase);
 
+  // отладка: window.__fly3d.debugCam = [x, y, z] — смотреть на самолёт с заданного смещения
+  const dbg = window.__fly3d?.debugCam;
+  if (dbg) {
+    camera.position.copy(p).add(new THREE.Vector3(...dbg));
+    camera.lookAt(p.x + 0.3, p.y + 0.3, p.z);
+  }
+
   sun.position.copy(p).add(new THREE.Vector3(30, 70, 40));
   sun.target.position.copy(p);
   sky.position.set(camera.position.x, 0, camera.position.z);
@@ -515,4 +540,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // для отладки/тестов
-window.__fly3d = { get state() { return state; }, get round() { return round; }, MAX_MULT };
+window.__fly3d = { debugCam: null, get state() { return state; }, get round() { return round; }, MAX_MULT };
