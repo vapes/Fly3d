@@ -146,13 +146,13 @@ export function createRocket() {
 }
 
 // ---------- Облако ----------
-export function createCloud(r) {
+export function createCloud(r, detail = 2) {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xb8c8d8, emissiveIntensity: 0.55, roughness: 1, transparent: true, opacity: 0.95 });
   const n = 4 + Math.floor(r() * 4);
   for (let i = 0; i < n; i++) {
     const s = 2 + r() * 3.5;
-    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 2), mat);
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, detail), mat);
     m.position.set(i * 2.8 - n * 1.4 + r() * 1.5, r() * 1.8, (r() - 0.5) * 3);
     g.add(m);
   }

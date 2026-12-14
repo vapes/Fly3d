@@ -15,6 +15,7 @@ export const START_ALT = 14;      // высота после взлёта
 export const DECK_Y = 2;          // высота палубы над морем
 export const MAX_STEPS = 70;
 export const MAX_MULT = 250;      // потолок выигрыша
+export const MISS_CHANCE = 0.55;  // доля пустых участков, где ракета промахивается
 
 // Детерминированный ГПСЧ (mulberry32)
 export function rng(seed) {
@@ -78,6 +79,10 @@ export function simulateFlight(r, cfg) {
       if (mult > MAX_MULT) mult = MAX_MULT;
       alt += b.kind === 'mul' ? 5.5 : 3.6;
       ev = { type: 'bonus', ...b };
+    } else {
+      // пустой участок: иногда ракета летит, но самолёт уворачивается (на счётчик не влияет)
+      const m = r();
+      if (m < MISS_CHANCE) ev = { type: 'miss', side: m < MISS_CHANCE / 2 ? 1 : -1 };
     }
     if (alt > 26) alt = 26;
 
@@ -118,6 +123,8 @@ export function generateRound(speedKey, seed = randomSeed()) {
   const cfg = SPEEDS[speedKey];
   const r = rng(seed);
   const flight = simulateFlight(r, cfg);
+  // перед посадкой самолёт не маневрирует — убираем промахи рядом с точкой касания (на выигрыш не влияют)
+  flight.events = flight.events.filter((e) => e.type !== 'miss' || e.x < flight.landX - 30);
   const win = r() < landingChance(speedKey);
 
   // Корабли: финальный (только при победе) и «обманки» под высоко летящим самолётом.
@@ -147,6 +154,7 @@ export function buildPath(round) {
   let cur = START_ALT + DECK_Y;
   let lastX = FIRST_EVENT_X - 18;
   for (const e of round.events) {
+    if (e.type === 'miss') continue; // уклонение рисуется отдельно, высоту не меняет
     pts.push([e.x, e.y]);
     const bump = e.type === 'rocket' ? 5 : 6;
     pts.push([e.x + bump, e.altAfter + DECK_Y]);

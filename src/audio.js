@@ -94,6 +94,8 @@ export class Sfx {
   }
   rocketLaunch() { this.noise(0.9, 0.15, 2200, 0.5); }
   explosion() { this.noise(1.1, 0.7, 500, 1); this.tone(120, 0.6, 'sine', 0.4, 40); }
+  whoosh() { this.noise(0.6, 0.35, 3000, 0.6); this.tone(900, 0.45, 'sawtooth', 0.05, 200); }
+  pop() { this.noise(0.6, 0.35, 700, 1); this.tone(160, 0.35, 'sine', 0.2, 60); }
   splash() { this.noise(1.4, 0.6, 1400, 0.3); }
   win() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.25, null, i * 0.11)); }
   lose() { this.tone(330, 0.5, 'sawtooth', 0.12, 110); }

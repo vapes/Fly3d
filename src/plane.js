@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Детализированный красный биплан.
 // Оси: +X — нос, +Y — верх, +Z — правое крыло (левое — -Z).
@@ -43,10 +44,11 @@ const v = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // Плоская форма в плоскости (хорда X, размах Y) → объёмная деталь с закруглёнными кромками,
 // лежащая в плоскости XZ (размах вдоль Z).
+let HI = true; // уровень детализации текущей сборки (см. createPlane)
+const ext = (bevel) => ({ bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: HI ? 3 : 1, curveSegments: HI ? 10 : 4 });
+
 function planform(shape, thick = 0.06, bevel = 0.05) {
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: thick, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 10,
-  });
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thick, ...ext(bevel) });
   geo.translate(0, 0, -thick / 2);
   geo.rotateX(Math.PI / 2);
   geo.computeVertexNormals();
@@ -81,9 +83,9 @@ function wingShape(half, { notch = null, cutout = false } = {}) {
 
 function roundel(radius) {
   const g = new THREE.Group();
-  const rings = [[1, M.cream], [0.72, M.navy], [0.38, M.cream]];
+  const rings = HI ? [[1, M.cream], [0.72, M.navy], [0.38, M.cream]] : [[1, M.cream], [0.6, M.navy]];
   rings.forEach(([k, m], i) => {
-    const c = new THREE.Mesh(new THREE.CircleGeometry(radius * k, 28), m);
+    const c = new THREE.Mesh(new THREE.CircleGeometry(radius * k, HI ? 28 : 14), m);
     c.position.z = i * 0.004;
     g.add(c);
   });
@@ -105,7 +107,10 @@ function numberTexture(text) {
   return t;
 }
 
-export function createPlane() {
+// lod: 'high' — полная модель, 'low' — облегчённая для телефонов
+export function createPlane({ lod = 'high' } = {}) {
+  HI = lod !== 'low';
+  const SEG = HI ? 28 : 14;
   const plane = new THREE.Group();
   const ud = plane.userData;
 
@@ -114,7 +119,7 @@ export function createPlane() {
     [0.0, -3.75], [0.1, -3.7], [0.2, -3.4], [0.34, -2.8], [0.5, -2.0], [0.63, -1.1],
     [0.72, -0.2], [0.77, 0.8], [0.79, 1.9], [0.8, 2.75], [0.72, 2.95], [0.0, 2.96],
   ].map(([r, y]) => new THREE.Vector2(r, y));
-  const fusGeo = new THREE.LatheGeometry(prof, 28);
+  const fusGeo = new THREE.LatheGeometry(prof, SEG);
   fusGeo.rotateZ(-Math.PI / 2);
   const fus = new THREE.Mesh(fusGeo, M.red);
   fus.scale.set(1, 1, 0.92);
@@ -124,7 +129,7 @@ export function createPlane() {
   for (const s of [-1, 1]) {
     const stripeGeo = new THREE.LatheGeometry(
       [[0.0, -3.0], [0.37, -2.7], [0.55, -1.9], [0.68, -1.0], [0.76, 0], [0.8, 1.2], [0.81, 2.7]].map(([r, y]) => new THREE.Vector2(r + 0.006, y)),
-      28, s > 0 ? -0.75 : Math.PI + 0.45, 0.3
+      HI ? 10 : 4, s > 0 ? -0.75 : Math.PI + 0.45, 0.3
     );
     stripeGeo.rotateZ(-Math.PI / 2);
     const stripe = new THREE.Mesh(stripeGeo, M.cream);
@@ -133,7 +138,7 @@ export function createPlane() {
   }
 
   // гаргрот за кабиной
-  const fairing = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), M.red);
+  const fairing = new THREE.Mesh(new THREE.SphereGeometry(0.32, HI ? 16 : 10, HI ? 10 : 5, 0, Math.PI * 2, 0, Math.PI / 2), M.red);
   fairing.scale.set(4.2, 0.9, 0.85);
   fairing.position.set(-2.0, 0.5, 0);
   plane.add(fairing);
@@ -141,14 +146,14 @@ export function createPlane() {
   // ---------- Двигатель: капот, звездообразный мотор, выхлоп ----------
   const cowlGeo = new THREE.LatheGeometry(
     [[0.62, 0], [0.84, 0.04], [0.9, 0.25], [0.88, 0.52], [0.82, 0.62], [0.78, 0.6], [0.8, 0.3], [0.74, 0.05]].map(([r, y]) => new THREE.Vector2(r, y)),
-    32
+    HI ? 32 : 16
   );
   cowlGeo.rotateZ(-Math.PI / 2);
   const cowl = new THREE.Mesh(cowlGeo, M.steel);
   cowl.position.x = 2.9;
   plane.add(cowl);
 
-  const crank = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 12), M.dark);
+  const crank = new THREE.Mesh(new THREE.SphereGeometry(0.34, HI ? 18 : 10, HI ? 12 : 6), M.dark);
   crank.scale.set(0.7, 1, 1);
   crank.position.x = 3.3;
   plane.add(crank);
@@ -156,17 +161,19 @@ export function createPlane() {
     const h = new THREE.Group();
     h.position.x = 3.28;
     h.rotation.x = (i / 7) * Math.PI * 2;
-    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.42, 10), M.dark);
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(HI ? 0.12 : 0.15, HI ? 0.12 : 0.15, 0.42, HI ? 10 : 6), M.dark);
     cyl.position.y = 0.48;
     h.add(cyl);
-    for (let f = 0; f < 4; f++) {
+    for (let f = 0; f < (HI ? 4 : 0); f++) {
       const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.025, 12), M.steel);
       fin.position.y = 0.33 + f * 0.09;
       h.add(fin);
     }
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.18), M.steel);
-    head.position.y = 0.72;
-    h.add(head);
+    if (HI) {
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.18), M.steel);
+      head.position.y = 0.72;
+      h.add(head);
+    }
     plane.add(h);
   }
 
@@ -182,15 +189,17 @@ export function createPlane() {
   }
 
   // крышка бензобака
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 12), M.brass);
-  cap.position.set(1.9, 0.74, 0);
-  plane.add(cap);
+  if (HI) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 12), M.brass);
+    cap.position.set(1.9, 0.74, 0);
+    plane.add(cap);
+  }
 
   // ---------- Винт ----------
   const prop = new THREE.Group();
   prop.position.x = 3.62;
   const spinnerGeo = new THREE.LatheGeometry(
-    [[0, 0.42], [0.1, 0.38], [0.2, 0.28], [0.26, 0.12], [0.28, 0]].map(([r, y]) => new THREE.Vector2(r, y)), 20
+    [[0, 0.42], [0.1, 0.38], [0.2, 0.28], [0.26, 0.12], [0.28, 0]].map(([r, y]) => new THREE.Vector2(r, y)), HI ? 20 : 10
   );
   spinnerGeo.rotateZ(-Math.PI / 2);
   prop.add(new THREE.Mesh(spinnerGeo, M.cream));
@@ -201,7 +210,7 @@ export function createPlane() {
   blade.quadraticCurveTo(-0.07, 1.58, 0.03, 1.56);
   blade.quadraticCurveTo(0.15, 1.45, 0.14, 0.95);
   blade.quadraticCurveTo(0.12, 0.4, 0.07, 0.12);
-  const bladeGeo = new THREE.ExtrudeGeometry(blade, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2, curveSegments: 8 });
+  const bladeGeo = new THREE.ExtrudeGeometry(blade, { depth: 0.04, ...ext(0.02) });
   bladeGeo.translate(0, 0, -0.02);
   bladeGeo.rotateY(Math.PI / 2);
   for (let i = 0; i < 2; i++) {
@@ -250,8 +259,10 @@ export function createPlane() {
       }
     }
   };
-  addRibs(UPPER_X, UPPER_Y, upperHalf, 0.8);
-  addRibs(LOWER_X, LOWER_Y, lowerHalf, 0.85);
+  if (HI) {
+    addRibs(UPPER_X, UPPER_Y, upperHalf, 0.8);
+    addRibs(LOWER_X, LOWER_Y, lowerHalf, 0.85);
+  }
 
   // элероны на верхнем крыле
   ud.ailerons = [];
@@ -262,9 +273,11 @@ export function createPlane() {
     geo.translate(-0.23, 0, 0);
     const ail = new THREE.Mesh(geo, M.redDark);
     pivot.add(ail);
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.2, 8), M.redDark);
-    hinge.rotation.x = Math.PI / 2;
-    pivot.add(hinge);
+    if (HI) {
+      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.2, 8), M.redDark);
+      hinge.rotation.x = Math.PI / 2;
+      pivot.add(hinge);
+    }
     plane.add(pivot);
     ud.ailerons.push({ pivot, side: s });
   }
@@ -275,10 +288,12 @@ export function createPlane() {
     top.rotation.x = -Math.PI / 2;
     top.position.set(UPPER_X + 0.05, UPPER_Y + 0.115, s * 3.55);
     plane.add(top);
-    const bottom = roundel(0.55);
-    bottom.rotation.x = Math.PI / 2;
-    bottom.position.set(LOWER_X + 0.05, LOWER_Y - 0.115, s * 3.2);
-    plane.add(bottom);
+    if (HI) {
+      const bottom = roundel(0.55);
+      bottom.rotation.x = Math.PI / 2;
+      bottom.position.set(LOWER_X + 0.05, LOWER_Y - 0.115, s * 3.2);
+      plane.add(bottom);
+    }
     const side = roundel(0.3);
     side.position.set(-1.45, -0.08, s * 0.57);
     if (s < 0) side.rotation.y = Math.PI;
@@ -299,14 +314,19 @@ export function createPlane() {
     const zf = s * 3.4;
     const f1 = v(1.35, LT, zf), r1 = v(0.4, LT, zf);
     const f2 = v(1.6, UB, zf), r2 = v(0.7, UB, zf);
-    plane.add(rod(f1, f2, 0.045, M.dark, 2.2), rod(r1, r2, 0.045, M.dark, 2.2), rod(r1, f2, 0.03, M.dark, 1.6));
+    plane.add(rod(f1, f2, 0.045, M.dark, 2.2), rod(r1, r2, 0.045, M.dark, 2.2));
+    if (HI) plane.add(rod(r1, f2, 0.03, M.dark, 1.6));
     // кабановые стойки
     plane.add(
       rod(v(1.5, 0.62, s * 0.32), v(1.6, UB, s * 0.62), 0.04, M.dark, 2),
-      rod(v(0.55, 0.66, s * 0.3), v(0.75, UB, s * 0.62), 0.04, M.dark, 2),
-      rod(v(0.55, 0.66, s * 0.3), v(1.6, UB, s * 0.62), 0.025, M.dark)
+      rod(v(0.55, 0.66, s * 0.3), v(0.75, UB, s * 0.62), 0.04, M.dark, 2)
     );
-    // расчалки
+    // расчалки (на телефонах — только по одной диагонали)
+    if (HI) plane.add(rod(v(0.55, 0.66, s * 0.3), v(1.6, UB, s * 0.62), 0.025, M.dark));
+    if (!HI) {
+      plane.add(rod(v(1.45, UB, zf), v(1.2, LT + 0.02, s * 0.75), 0.016, M.wire));
+      continue;
+    }
     plane.add(
       rod(v(1.45, UB, zf), v(1.2, LT + 0.02, s * 0.75), 0.013, M.wire),
       rod(v(1.0, UB, s * 0.75), v(1.25, LT, zf), 0.013, M.wire),
@@ -315,8 +335,7 @@ export function createPlane() {
     );
   }
   // ПВД на левой стойке
-  const pitot = rod(v(1.4, 0.4, -3.4), v(2.1, 0.4, -3.4), 0.02, M.steel);
-  plane.add(pitot);
+  if (HI) plane.add(rod(v(1.4, 0.4, -3.4), v(2.1, 0.4, -3.4), 0.02, M.steel));
 
   // ---------- Хвостовое оперение ----------
   const stabShape = new THREE.Shape();
@@ -351,7 +370,7 @@ export function createPlane() {
   finShape.quadraticCurveTo(-3.05, 1.2, -3.3, 1.62);
   finShape.quadraticCurveTo(-3.45, 1.78, -3.58, 1.66);
   finShape.lineTo(-3.58, 0.15);
-  const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.035, bevelSegments: 3, curveSegments: 10 });
+  const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.04, ...ext(0.035) });
   finGeo.translate(0, 0, -0.02);
   plane.add(new THREE.Mesh(finGeo, M.red));
 
@@ -363,7 +382,7 @@ export function createPlane() {
   rs.lineTo(-0.6, 0.25);
   rs.quadraticCurveTo(-0.55, -0.22, -0.18, -0.25);
   rs.lineTo(0, -0.2);
-  const rGeo = new THREE.ExtrudeGeometry(rs, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 2, curveSegments: 10 });
+  const rGeo = new THREE.ExtrudeGeometry(rs, { depth: 0.03, ...ext(0.025) });
   rGeo.translate(0, 0, -0.015);
   rudder.add(new THREE.Mesh(rGeo, M.redDark));
   // кремовые полосы на руле направления
@@ -405,7 +424,7 @@ export function createPlane() {
   frame.rotation.set(Math.PI / 2, 0, Math.PI * 0.2);
   frame.scale.set(0.5, 1, 1);
   frame.position.set(-0.14, 1.06, 0);
-  plane.add(frame);
+  if (HI) plane.add(frame);
 
   const pilot = new THREE.Group();
   pilot.position.set(-0.6, 0.72, 0);
@@ -419,7 +438,7 @@ export function createPlane() {
   helmet.position.y = 0.5;
   helmet.rotation.z = 0.25;
   pilot.add(helmet);
-  for (const s of [-1, 1]) {
+  for (const s of HI ? [-1, 1] : []) {
     const flap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.04), M.leather);
     flap.position.set(-0.02, 0.4, s * 0.17);
     pilot.add(flap);
@@ -435,14 +454,14 @@ export function createPlane() {
   const strap = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.015, 6, 20), M.dark);
   strap.position.y = 0.56;
   strap.rotation.x = Math.PI / 2;
-  pilot.add(strap);
+  if (HI) pilot.add(strap);
   plane.add(pilot);
 
   // шарф, развевающийся на ветру
   ud.scarf = [];
   let parent = pilot;
-  const seg = 0.2;
-  for (let i = 0; i < 6; i++) {
+  const seg = HI ? 0.2 : 0.4;
+  for (let i = 0; i < (HI ? 6 : 3); i++) {
     const node = new THREE.Group();
     node.position.set(i === 0 ? -0.1 : -seg, i === 0 ? 0.33 : 0, i === 0 ? 0.08 : 0);
     const piece = new THREE.Mesh(new THREE.PlaneGeometry(seg + 0.02, 0.1 - i * 0.008), M.scarf);
@@ -463,15 +482,17 @@ export function createPlane() {
     );
     const wheel = new THREE.Group();
     wheel.position.set(AX, WY, s * WZ);
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.1, 10, 24), M.rubber);
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.1, HI ? 10 : 6, HI ? 24 : 12), M.rubber);
     wheel.add(tire);
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.1, 20), M.cream);
     hub.rotation.x = Math.PI / 2;
     wheel.add(hub);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.12, 14), M.steel);
-    cone.rotation.x = (s * Math.PI) / 2;
-    cone.position.z = s * 0.1;
-    wheel.add(cone);
+    if (HI) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.12, 14), M.steel);
+      cone.rotation.x = (s * Math.PI) / 2;
+      cone.position.z = s * 0.1;
+      wheel.add(cone);
+    }
     plane.add(wheel);
   }
   plane.add(rod(v(AX, WY, -WZ + 0.1), v(AX, WY, WZ - 0.1), 0.04, M.steel));
@@ -481,10 +502,43 @@ export function createPlane() {
   skidShoe.position.set(-3.45, -0.74, 0);
   plane.add(skidShoe);
 
+  // подвижные части не трогаем, всё остальное склеиваем по материалам
+  const moving = new Set([prop, disc, rudder, ...ud.elevators, ...ud.ailerons.map((a) => a.pivot), ud.scarf[0]]);
+  mergeStatic(plane, moving);
+
   plane.traverse((o) => {
-    if (o.isMesh && o !== disc) { o.castShadow = true; o.receiveShadow = true; }
+    if (o.isMesh && o !== disc) { o.castShadow = true; o.receiveShadow = HI; }
   });
   return plane;
+}
+
+// Склеивает неподвижные детали в один меш на материал: вместо ~300 отрисовок остаётся ~25.
+function mergeStatic(root, moving) {
+  root.updateMatrixWorld(true);
+  const byMat = new Map();
+  const remove = [];
+  const visit = (obj) => {
+    for (const child of [...obj.children]) {
+      if (moving.has(child)) continue;
+      if (child.isMesh) {
+        const g = (child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone()).applyMatrix4(child.matrixWorld);
+        for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        if (!byMat.has(child.material)) byMat.set(child.material, []);
+        byMat.get(child.material).push(g);
+        remove.push(child);
+      }
+      visit(child);
+    }
+  };
+  visit(root);
+  for (const m of remove) m.parent.remove(m);
+  // пустые группы (колёса, знаки, пилот) больше не нужны
+  for (const child of [...root.children]) if (child.isGroup && !moving.has(child) && child.children.length === 0) root.remove(child);
+  for (const [material, geos] of byMat) {
+    const merged = mergeGeometries(geos, false);
+    root.add(new THREE.Mesh(merged, material));
+  }
 }
 
 // Анимация подвижных частей.

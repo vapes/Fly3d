@@ -4,12 +4,19 @@ import { createShip, createBonus, createRocket, createCloud } from './models.js'
 import { createPlane, animatePlane } from './plane.js';
 import { Sfx } from './audio.js';
 
+// ================= Качество графики =================
+// На телефонах (iPhone/iPad/Android) — облегчённый режим. Принудительно: ?quality=low или ?quality=high
+const QS = new URLSearchParams(location.search);
+const IS_MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)); // iPadOS притворяется Mac
+const LOW = QS.get('quality') ? QS.get('quality') === 'low' : IS_MOBILE;
+
 // ================= Рендер и сцена =================
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
@@ -40,13 +47,13 @@ scene.add(sunDisc);
 scene.add(new THREE.HemisphereLight(0xdff2ff, 0x2a5a78, 1.1));
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 40, bottom: -40, near: 1, far: 200 });
 sun.shadow.bias = -0.0005;
 scene.add(sun, sun.target);
 
 // Океан: волны считаются в мировых координатах, сетка едет за камерой
-const OCEAN_SIZE = 700, OCEAN_SEG = 110, OCEAN_CELL = OCEAN_SIZE / OCEAN_SEG;
+const OCEAN_SIZE = 700, OCEAN_SEG = LOW ? 64 : 110, OCEAN_CELL = OCEAN_SIZE / OCEAN_SEG;
 const oceanGeo = new THREE.PlaneGeometry(OCEAN_SIZE, OCEAN_SIZE, OCEAN_SEG, OCEAN_SEG);
 oceanGeo.rotateX(-Math.PI / 2);
 const ocean = new THREE.Mesh(oceanGeo, new THREE.MeshStandardMaterial({ color: 0x1e7fb0, roughness: 0.35, metalness: 0.15, flatShading: true }));
@@ -70,8 +77,8 @@ function updateOcean(t, cx) {
 let seedCounter = 7;
 const bgRand = () => { seedCounter = (seedCounter * 16807) % 2147483647; return seedCounter / 2147483647; };
 const clouds = [];
-for (let i = 0; i < 34; i++) {
-  const c = createCloud(bgRand);
+for (let i = 0; i < (LOW ? 20 : 34); i++) {
+  const c = createCloud(bgRand, LOW ? 1 : 2);
   const back = bgRand() < 0.75;
   c.position.set(-150 + bgRand() * 600, back ? 14 + bgRand() * 40 : 40 + bgRand() * 20, back ? -40 - bgRand() * 160 : 10 + bgRand() * 40);
   c.scale.setScalar(1 + bgRand() * 1.4);
@@ -101,7 +108,7 @@ function recycleBackground(cx) {
 
 // ================= Частицы =================
 const particles = [];
-const pGeo = new THREE.BoxGeometry(1, 1, 1);
+const pGeo = new THREE.IcosahedronGeometry(0.6, 0); // округлые «клубы» вместо кубиков
 // carry — скорость по X, которую частицы наследуют от самолёта (чтобы не летели назад в камеру)
 function burst(pos, color, count, { speed = 10, size = 0.5, life = 1, gravity = -14, spread = 1, carry = 0 } = {}) {
   for (let i = 0; i < count; i++) {
@@ -127,7 +134,7 @@ function updateParticles(dt) {
 }
 
 // ================= Объекты игры =================
-const plane = createPlane();
+const plane = createPlane({ lod: LOW ? 'low' : 'high' });
 scene.add(plane);
 const PLANE_GROUND = DECK_Y + 1.35;
 
@@ -255,7 +262,7 @@ function startRound() {
       scene.add(b); roundObjects.push(b);
       bonuses.push({ ev: e, obj: b, taken: false, fade: 0 });
     } else {
-      rockets.push({ ev: e, obj: null, spawned: false, done: false, from: new THREE.Vector3() });
+      rockets.push({ ev: e, obj: null, spawned: false, done: false, passed: false, from: new THREE.Vector3(), vel: new THREE.Vector3(), prev: new THREE.Vector3() });
     }
   }
   for (const s of round.ships) {
@@ -285,6 +292,22 @@ function pathY(x) {
     }
   }
   return path[path.length - 1][1];
+}
+
+// Манёвр уклонения: плавный уход в сторону и вверх вокруг точки промаха
+const DODGE_Z = 7, DODGE_Y = 2.2, DODGE_W = 10;
+function dodgeAt(x) {
+  let z = 0, y = 0;
+  if (!round) return { z, y };
+  for (const e of round.events) {
+    if (e.type !== 'miss') continue;
+    const d = (x - e.x) / DODGE_W;
+    if (Math.abs(d) > 3) continue;
+    const g = Math.exp(-d * d);
+    z += e.side * DODGE_Z * g;
+    y += DODGE_Y * g;
+  }
+  return { z, y };
 }
 
 function applyEvent(e) {
@@ -335,6 +358,12 @@ function update(dt, time) {
         b.taken = true;
         sfx.pickup(e.kind === 'mul');
         burst(b.obj.position, e.kind === 'mul' ? 0xffc23d : 0x37e6a0, e.kind === 'mul' ? 40 : 22, { speed: 12, size: 0.35, life: 0.9, gravity: -4, carry: planeV });
+      } else if (e.type === 'miss') {
+        // ракета проносится мимо — дальше летит по инерции и взрывается в воздухе
+        const r = rockets.find((q) => q.ev === e);
+        r.passed = true; r.passT = 0;
+        sfx.whoosh();
+        continue;
       } else {
         const r = rockets.find((q) => q.ev === e);
         r.done = true;
@@ -342,7 +371,7 @@ function update(dt, time) {
         sfx.explosion();
         shake = 0.9; smoke = 1.6;
         burst(plane.position, 0xff8a2b, 30, { speed: 14, size: 0.6, life: 0.8, gravity: -2, carry: planeV * 0.9 });
-        burst(plane.position, 0x555555, 14, { speed: 6, size: 0.6, life: 1.4, gravity: 2, carry: planeV * 0.85 });
+        burst(plane.position, 0x555555, 12, { speed: 4, size: 0.5, life: 1.0, gravity: 2, carry: planeV });
       }
       applyEvent(e);
     }
@@ -351,22 +380,45 @@ function update(dt, time) {
     const lead = Math.max(55, round.worldSpeed * 1.8);
     for (const r of rockets) {
       if (r.done) continue;
-      if (!r.spawned && planeX >= r.ev.x - lead) {
+      const miss = r.ev.type === 'miss';
+      if (!r.spawned && planeX >= r.ev.x - (miss ? Math.max(35, round.worldSpeed * 1.2) : lead)) {
         r.spawned = true;
         r.startX = planeX;
-        r.from.set(r.ev.x + 30, -2, (Math.random() < 0.5 ? -1 : 1) * 26);
+        // попадание: ракета идёт навстречу; промах: заходит сбоку и пересекает курс перед носом самолёта
+        if (miss) r.from.set(r.ev.x + 10, r.ev.y - 7, r.ev.side * 42);
+        else r.from.set(r.ev.x + 30, -2, (Math.random() < 0.5 ? -1 : 1) * 26);
         r.obj = createRocket();
         scene.add(r.obj); roundObjects.push(r.obj);
         sfx.rocketLaunch();
       }
+      if (r.passed) {
+        r.passT += dt;
+        r.obj.position.addScaledVector(r.vel, dt);
+        if (r.vel.lengthSq() > 0.01) r.obj.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), r.vel.clone().normalize());
+        r.obj.userData.flame.scale.set(1, 0.7 + Math.random() * 0.6, 1);
+        if (Math.random() < 0.6) burst(r.obj.position, 0xdddddd, 1, { speed: 1, size: 0.7, life: 0.8, gravity: 1 });
+        if (r.passT > 1.1) {
+          r.done = true;
+          scene.remove(r.obj);
+          sfx.pop();
+          burst(r.obj.position, 0xff8a2b, 18, { speed: 10, size: 0.5, life: 0.7, gravity: -2 });
+          burst(r.obj.position, 0x666666, 8, { speed: 4, size: 0.6, life: 1.1, gravity: 2 });
+        }
+        continue;
+      }
       if (r.spawned && r.obj) {
         const k = Math.min(1, (planeX - r.startX) / (r.ev.x - r.startX));
-        const to = new THREE.Vector3(r.ev.x, r.ev.y, 0);
-        const ctrl = new THREE.Vector3((r.from.x + to.x) / 2 + 10, to.y + 8, r.from.z * 0.5);
+        // при промахе ракета целится в точку, где самолёт был бы без манёвра
+        const to = miss ? new THREE.Vector3(r.ev.x + 3, r.ev.y - 0.8, 0) : new THREE.Vector3(r.ev.x, r.ev.y, 0);
+        const ctrl = miss
+          ? new THREE.Vector3(r.ev.x + 6, r.ev.y - 1, r.ev.side * 16)
+          : new THREE.Vector3((r.from.x + to.x) / 2 + 10, to.y + 8, r.from.z * 0.5);
         const p = new THREE.Vector3()
           .copy(r.from).multiplyScalar((1 - k) ** 2)
           .addScaledVector(ctrl, 2 * (1 - k) * k)
           .addScaledVector(to, k * k);
+        if (dt > 0) r.vel.subVectors(p, r.prev).divideScalar(dt);
+        r.prev.copy(p);
         r.obj.position.copy(p);
         // ориентируем нос ракеты (+X) в сторону цели
         const dir = to.clone().sub(p);
@@ -377,14 +429,18 @@ function update(dt, time) {
     }
 
     // самолёт
-    const y = pathY(planeX);
-    const slope = (pathY(planeX + 1.5) - pathY(planeX - 1.5)) / 3;
-    plane.position.set(planeX, y, 0);
+    const dodge = dodgeAt(planeX);
+    const y = pathY(planeX) + dodge.y;
+    const slope = (pathY(planeX + 1.5) + dodgeAt(planeX + 1.5).y - pathY(planeX - 1.5) - dodgeAt(planeX - 1.5).y) / 3;
+    const dzdx = (dodgeAt(planeX + 1).z - dodgeAt(planeX - 1).z) / 2;
+    plane.position.set(planeX, y, dodge.z);
     const pitchTarget = Math.atan(slope) * 0.9;
     const pitchErr = pitchTarget - plane.rotation.z;
     plane.rotation.z = THREE.MathUtils.lerp(plane.rotation.z, pitchTarget, Math.min(1, dt * 8));
     const prevBank = plane.rotation.x;
-    plane.rotation.x = Math.sin(time * 1.3) * 0.06 + (smoke > 0 ? Math.sin(time * 18) * 0.12 * smoke : 0);
+    plane.rotation.x = Math.sin(time * 1.3) * 0.06 + (smoke > 0 ? Math.sin(time * 18) * 0.12 * smoke : 0) +
+      THREE.MathUtils.clamp(dzdx * 1.2, -0.6, 0.6); // крен в сторону уклонения
+    plane.rotation.y = -Math.atan(dzdx) * 0.5;
     const flyingNow = state === 'flying';
     animatePlane(plane, dt, time, {
       spin: flyingNow ? 55 : 10 + planeV * 1.5,
@@ -395,7 +451,7 @@ function update(dt, time) {
     // выхлоп мотора
     exhaustTimer -= dt;
     if (flyingNow && exhaustTimer <= 0 && plane.position.y > 1) {
-      exhaustTimer = 0.07;
+      exhaustTimer = LOW ? 0.15 : 0.07;
       for (const pt of plane.userData.exhaust) {
         burst(plane.localToWorld(pt.clone()), 0x8a8a8a, 1, { speed: 0.8, size: 0.22, life: 0.6, gravity: 1.5, carry: planeV * 0.6 });
       }
@@ -463,7 +519,7 @@ function update(dt, time) {
 let chaseRaw = 0, chase = 0;
 const camOffset = new THREE.Vector3(-18, 8, 30);
 const camLook = new THREE.Vector3();
-let camY = 10;
+let camY = 10, camZ = 0;
 const smooth = (t) => t * t * (3 - 2 * t);
 function updateCamera(dt, time) {
   const p = plane.position;
@@ -481,7 +537,8 @@ function updateCamera(dt, time) {
 
   // высоту сглаживаем отдельно, по X камера жёстко привязана к самолёту — без отставания на скорости
   camY = THREE.MathUtils.lerp(camY, Math.max(3, p.y + h), Math.min(1, dt * 3));
-  camera.position.set(p.x + camOffset.x, camY, p.z + camOffset.z);
+  camZ = THREE.MathUtils.lerp(camZ, p.z, Math.min(1, dt * 1.6));
+  camera.position.set(p.x + camOffset.x, camY, camZ + camOffset.z);
   if (shake > 0) {
     shake = Math.max(0, shake - dt * 1.5);
     camera.position.add(new THREE.Vector3(0, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
@@ -490,11 +547,11 @@ function updateCamera(dt, time) {
   const sideAhead = state === 'idle' ? 6 : portrait ? 7 : 16;
   const lookX = p.x + THREE.MathUtils.lerp(sideAhead, 45, chase);
   const lookY = THREE.MathUtils.lerp(Math.max(3, p.y * 0.85), p.y + (portrait ? -4 : 3), chase);
-  camLook.set(lookX, THREE.MathUtils.lerp(camLook.y || lookY, lookY, Math.min(1, dt * 4)), 0);
+  camLook.set(lookX, THREE.MathUtils.lerp(camLook.y || lookY, lookY, Math.min(1, dt * 4)), camZ);
   camera.lookAt(camLook);
 
   // лёгкий крен камеры вместе с самолётом в виде сзади
-  camera.rotateZ(-plane.rotation.x * 0.5 * chase);
+  camera.rotateZ(-plane.rotation.x * 0.15 * chase); // лёгкий наклон горизонта, без укачивания
 
   // отладка: window.__fly3d.debugCam = [x, y, z] — смотреть на самолёт с заданного смещения
   const dbg = window.__fly3d?.debugCam;
@@ -540,4 +597,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // для отладки/тестов
-window.__fly3d = { debugCam: null, get state() { return state; }, get round() { return round; }, MAX_MULT };
+window.__fly3d = { quality: LOW ? 'low' : 'high', debugCam: null, get state() { return state; }, get round() { return round; }, get planeX() { return planeX; }, get rockets() { return rockets; }, get drawCalls() { return renderer.info.render.calls; }, MAX_MULT };
