@@ -319,7 +319,7 @@ function pathY(x) {
 // Манёвр уклонения. Самолёт дёргается от КАЖДОЙ ракеты в последний момент:
 // при промахе успевает уйти далеко, при попадании — лишь чуть-чуть, и ракета его догоняет.
 // До последних долей секунды попадание и промах выглядят одинаково.
-const DODGE = { miss: { z: 7, y: 2.2, after: 12 }, rocket: { z: 2.2, y: 0.7, after: 8 } };
+const DODGE = { miss: { z: 7, y: 2.2, after: 12 }, rocket: { z: 2.2, y: 0.7, after: 8 }, quick: { z: 5.5, y: 1.6, after: 5 } };
 const DODGE_BEFORE = 6; // насколько заранее (в единицах пути) начинается рывок
 // куда уворачивается самолёт; ракета всегда заходит с противоположной стороны
 const dodgeSide = (e) => (e.type === 'miss' ? e.side : Math.floor(e.x / 18) % 2 ? 1 : -1);
@@ -327,7 +327,7 @@ function dodgeAt(x) {
   let z = 0, y = 0;
   if (!round) return { z, y };
   for (const e of round.events) {
-    const cfg = DODGE[e.type];
+    const cfg = DODGE[e.quick ? 'quick' : e.type];
     if (!cfg) continue;
     const d = (x - e.x) / (x < e.x ? DODGE_BEFORE : cfg.after);
     if (Math.abs(d) > 3) continue;
@@ -439,7 +439,7 @@ function update(dt, time) {
         // попадание: цель — где самолёт окажется с учётом короткого рывка;
         // промах: цель — где он был бы без манёвра (а он уходит далеко в сторону)
         const dz = dodgeAt(r.ev.x);
-        const to = miss ? new THREE.Vector3(r.ev.x, r.ev.y - 0.6, 0) : new THREE.Vector3(r.ev.x, r.ev.y + dz.y, dz.z);
+        const to = miss ? new THREE.Vector3(r.ev.x, pathY(r.ev.x) - 0.6, 0) : new THREE.Vector3(r.ev.x, r.ev.y + dz.y, dz.z);
         const ctrl = new THREE.Vector3((r.from.x + to.x) / 2 + 10, to.y + 8, r.from.z * 0.5);
         const p = new THREE.Vector3()
           .copy(r.from).multiplyScalar((1 - k) ** 2)

@@ -15,7 +15,8 @@ export const START_ALT = 14;      // высота после взлёта
 export const DECK_Y = 4;          // высота полётной палубы над морем
 export const MAX_STEPS = 70;
 export const MAX_MULT = 250;      // потолок выигрыша
-export const MISS_CHANCE = 0.55;  // доля пустых участков, где ракета промахивается
+export const MISS_CHANCE = 1;     // на пустом участке всегда летит ракета, от которой самолёт уворачивается
+export const MID_MISS_CHANCE = 0.4; // доп. ракета-промах между кольцами (на исход не влияет)
 
 // Детерминированный ГПСЧ (mulberry32)
 export function rng(seed) {
@@ -126,6 +127,15 @@ export function generateRound(speedKey, seed = randomSeed()) {
   // перед посадкой самолёт не маневрирует — убираем промахи рядом с точкой касания (на выигрыш не влияют)
   flight.events = flight.events.filter((e) => e.type !== 'miss' || e.x < flight.landX - 30);
   const win = r() < landingChance(speedKey);
+
+  // Дополнительные ракеты-промахи посередине между событиями. Добавляются после того,
+  // как исход решён, поэтому на множитель и шанс выигрыша не влияют.
+  const busy = new Set(flight.events.filter((e) => e.type !== 'bonus').map((e) => e.x));
+  for (let x = FIRST_EVENT_X; x + STEP / 2 < flight.landX - 30; x += STEP) {
+    if (busy.has(x)) continue; // сразу после ракеты не добавляем — манёвры наложились бы
+    if (r() < MID_MISS_CHANCE) flight.events.push({ type: 'miss', side: r() < 0.5 ? 1 : -1, quick: true, x: x + STEP / 2 });
+  }
+  flight.events.sort((a, b) => a.x - b.x);
 
   // Корабли: финальный (только при победе) и «обманки» под высоко летящим самолётом.
   const ships = [];
