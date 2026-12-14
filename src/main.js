@@ -80,31 +80,35 @@ for (let i = 0; i < 34; i++) {
 const islands = [];
 const islandMat = new THREE.MeshStandardMaterial({ color: 0x4f8a5b, flatShading: true, roughness: 1 });
 const sandMat = new THREE.MeshStandardMaterial({ color: 0xe8d49a, flatShading: true, roughness: 1 });
-for (let i = 0; i < 9; i++) {
+for (let i = 0; i < 12; i++) {
   const g = new THREE.Group();
   const h = 18 + bgRand() * 40;
   const m = new THREE.Mesh(new THREE.ConeGeometry(20 + bgRand() * 30, h, 7), islandMat);
   m.position.y = h / 2 - 1;
   const s = new THREE.Mesh(new THREE.CylinderGeometry(38, 44, 2, 9), sandMat);
   g.add(m, s);
-  g.position.set(-200 + i * 90 + bgRand() * 40, 0, -260 - bgRand() * 120);
+  // острова слева и справа от маршрута — справа видны только в виде сзади
+  const side = i % 3 === 2 ? 1 : -1;
+  g.position.set(-200 + i * 90 + bgRand() * 40, 0, side * (240 + bgRand() * 140));
   scene.add(g);
   islands.push(g);
 }
 function recycleBackground(cx) {
   for (const c of clouds) if (c.position.x < cx - 200) c.position.x += 650;
-  for (const g of islands) if (g.position.x < cx - 350) g.position.x += 810;
+  for (const g of islands) if (g.position.x < cx - 350) g.position.x += 1080;
 }
 
 // ================= Частицы =================
 const particles = [];
 const pGeo = new THREE.BoxGeometry(1, 1, 1);
-function burst(pos, color, count, { speed = 10, size = 0.5, life = 1, gravity = -14, spread = 1 } = {}) {
+// carry — скорость по X, которую частицы наследуют от самолёта (чтобы не летели назад в камеру)
+function burst(pos, color, count, { speed = 10, size = 0.5, life = 1, gravity = -14, spread = 1, carry = 0 } = {}) {
   for (let i = 0; i < count; i++) {
     const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
     m.position.copy(pos);
     m.scale.setScalar(size * (0.5 + Math.random()));
     const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3 * spread, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random()));
+    v.x += carry;
     scene.add(m);
     particles.push({ m, v, life, max: life, gravity, spin: (Math.random() - 0.5) * 10 });
   }
@@ -329,15 +333,15 @@ function update(dt, time) {
         const b = bonuses.find((q) => q.ev === e);
         b.taken = true;
         sfx.pickup(e.kind === 'mul');
-        burst(b.obj.position, e.kind === 'mul' ? 0xffc23d : 0x37e6a0, e.kind === 'mul' ? 40 : 22, { speed: 12, size: 0.35, life: 0.9, gravity: -4 });
+        burst(b.obj.position, e.kind === 'mul' ? 0xffc23d : 0x37e6a0, e.kind === 'mul' ? 40 : 22, { speed: 12, size: 0.35, life: 0.9, gravity: -4, carry: planeV });
       } else {
         const r = rockets.find((q) => q.ev === e);
         r.done = true;
         if (r.obj) { scene.remove(r.obj); }
         sfx.explosion();
         shake = 0.9; smoke = 1.6;
-        burst(plane.position, 0xff8a2b, 30, { speed: 14, size: 0.6, life: 0.8, gravity: -2 });
-        burst(plane.position, 0x555555, 20, { speed: 7, size: 0.9, life: 1.4, gravity: 2 });
+        burst(plane.position, 0xff8a2b, 30, { speed: 14, size: 0.6, life: 0.8, gravity: -2, carry: planeV * 0.9 });
+        burst(plane.position, 0x555555, 14, { speed: 6, size: 0.6, life: 1.4, gravity: 2, carry: planeV * 0.85 });
       }
       applyEvent(e);
     }
@@ -378,7 +382,7 @@ function update(dt, time) {
     plane.rotation.z = THREE.MathUtils.lerp(plane.rotation.z, Math.atan(slope) * 0.9, Math.min(1, dt * 8));
     plane.rotation.x = Math.sin(time * 1.3) * 0.06 + (smoke > 0 ? Math.sin(time * 18) * 0.12 * smoke : 0);
     plane.userData.prop.rotation.x += dt * (state === 'flying' ? 50 : planeV * 1.5);
-    if (smoke > 0) { smoke -= dt; if (Math.random() < 0.7) burst(plane.position.clone().add(new THREE.Vector3(-3, 0.5, 0)), 0x444444, 1, { speed: 2, size: 0.8, life: 1, gravity: 2 }); }
+    if (smoke > 0) { smoke -= dt; if (Math.random() < 0.7) burst(plane.position.clone().add(new THREE.Vector3(-3, 0.5, 0)), 0x444444, 1, { speed: 2, size: 0.8, life: 0.7, gravity: 2, carry: planeV * 0.75 }); }
 
     if (state === 'crashed' && !splashed && y < 0.9) {
       splashed = true;
@@ -412,10 +416,14 @@ function update(dt, time) {
       ring.rotation.x += dt * 1.5;
       b.obj.position.y = b.ev.y + Math.sin(time * 2 + b.ev.x) * 0.15;
     } else if (b.fade < 1) {
-      b.fade = Math.min(1, b.fade + dt * 2.5);
-      b.obj.scale.setScalar(1 + b.fade * 1.2);
-      for (const m of [ring.material, core.material, label.material]) { m.transparent = true; m.opacity = 1 - b.fade; }
-      label.position.y = 4.2 + b.fade * 3;
+      // собранное кольцо «впитывается» в самолёт: летит вместе с ним, сжимается и гаснет
+      b.fade = Math.min(1, b.fade + dt * 3);
+      b.obj.position.set(plane.position.x + 1, plane.position.y + 0.4, plane.position.z);
+      ring.scale.setScalar(1 - b.fade * 0.8);
+      core.scale.setScalar(1 - b.fade * 0.8);
+      ring.rotation.x += dt * 12;
+      for (const m of [ring.material, core.material, label.material]) { m.transparent = true; m.opacity = 1 - b.fade * b.fade; }
+      label.position.y = 4.2 + b.fade * 2.5;
       if (b.fade >= 1) b.obj.visible = false;
     }
   }
@@ -432,24 +440,43 @@ function update(dt, time) {
 }
 
 // ================= Камера =================
-const camPos = new THREE.Vector3(-20, 10, 34);
+// chase: 0 — вид сбоку (ожидание/результат), 1 — вид сзади по ходу полёта.
+// При старте раунда камера плавно облетает самолёт и встаёт за хвост.
+let chaseRaw = 0, chase = 0;
+const camOffset = new THREE.Vector3(-18, 8, 30);
 const camLook = new THREE.Vector3();
+let camY = 10;
+const smooth = (t) => t * t * (3 - 2 * t);
 function updateCamera(dt, time) {
   const p = plane.position;
-  const flying = state !== 'idle';
-  const aspect = camera.aspect;
-  const dist = aspect < 1 ? 1.7 : 1; // на телефоне в портрете отодвигаем камеру
-  const desired = flying
-    ? new THREE.Vector3(p.x - 14 * dist, Math.max(6, p.y + 5), 30 * dist)
-    : new THREE.Vector3(p.x - 18 + Math.sin(time * 0.15) * 6, p.y + 8, 32 * dist);
-  camPos.lerp(desired, Math.min(1, dt * 2.5));
-  camLook.lerp(new THREE.Vector3(p.x + (flying ? (aspect < 1 ? 7 : 16) : 6), Math.max(3, p.y * 0.85), 0), Math.min(1, dt * 3));
-  camera.position.copy(camPos);
+  const want = state === 'idle' ? 0 : 1;
+  chaseRaw = THREE.MathUtils.clamp(chaseRaw + Math.sign(want - chaseRaw) * dt * 0.65, 0, 1);
+  chase = smooth(chaseRaw);
+
+  const portrait = camera.aspect < 1;
+  const sideR = 34 * (portrait ? 1.7 : 1);
+  const backR = portrait ? 26 : 22;
+  const a = THREE.MathUtils.lerp(0.55 + Math.sin(time * 0.15) * 0.12 * (1 - chase), Math.PI / 2, chase);
+  const R = THREE.MathUtils.lerp(sideR, backR, chase);
+  const h = THREE.MathUtils.lerp(8, 6.5, chase);
+  camOffset.set(-Math.sin(a) * R, 0, Math.cos(a) * R);
+
+  // высоту сглаживаем отдельно, по X камера жёстко привязана к самолёту — без отставания на скорости
+  camY = THREE.MathUtils.lerp(camY, Math.max(3, p.y + h), Math.min(1, dt * 3));
+  camera.position.set(p.x + camOffset.x, camY, p.z + camOffset.z);
   if (shake > 0) {
     shake = Math.max(0, shake - dt * 1.5);
-    camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0));
+    camera.position.add(new THREE.Vector3(0, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
   }
+
+  const sideAhead = state === 'idle' ? 6 : portrait ? 7 : 16;
+  const lookX = p.x + THREE.MathUtils.lerp(sideAhead, 45, chase);
+  const lookY = THREE.MathUtils.lerp(Math.max(3, p.y * 0.85), p.y + (portrait ? -4 : 3), chase);
+  camLook.set(lookX, THREE.MathUtils.lerp(camLook.y || lookY, lookY, Math.min(1, dt * 4)), 0);
   camera.lookAt(camLook);
+
+  // лёгкий крен камеры вместе с самолётом в виде сзади
+  camera.rotateZ(-plane.rotation.x * 0.5 * chase);
 
   sun.position.copy(p).add(new THREE.Vector3(30, 70, 40));
   sun.target.position.copy(p);
@@ -482,7 +509,7 @@ renderer.setAnimationLoop(() => {
   const time = clock.elapsedTime;
   update(dt, time);
   updateCamera(dt, time);
-  updateOcean(time, camera.position.x + 120);
+  updateOcean(time, camera.position.x + 120 + 110 * chase);
   recycleBackground(camera.position.x);
   renderer.render(scene, camera);
 });
