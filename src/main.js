@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SPEEDS, DECK_Y, generateRound, buildPath, landingChance, MAX_MULT } from './game.js';
-import { createShip, createBonus, createRocket, createCloud } from './models.js';
+import { createBonus, createRocket, createCloud } from './models.js';
+import { createShip } from './ship.js';
 import { createPlane, animatePlane } from './plane.js';
 import { Sfx } from './audio.js';
 
@@ -159,7 +160,7 @@ const plane = createPlane({ lod: LOW ? 'low' : 'high' });
 scene.add(plane);
 const PLANE_GROUND = DECK_Y + 1.35;
 
-const launchShip = createShip(true);
+const launchShip = createShip({ launch: true, lod: LOW ? 'low' : 'high' });
 launchShip.position.set(12, 0, 0);
 scene.add(launchShip);
 
@@ -287,7 +288,7 @@ function startRound() {
     }
   }
   for (const s of round.ships) {
-    const ship = createShip(false);
+    const ship = createShip({ lod: LOW ? 'low' : 'high' });
     ship.position.set(s.x, 0, 0);
     scene.add(ship); roundObjects.push(ship);
     ships.push(ship);
@@ -534,6 +535,7 @@ function update(dt, time) {
     s.position.y = Math.sin(time * 0.8 + s.position.x) * 0.15;
     s.rotation.x = Math.sin(time * 0.6 + s.position.x) * 0.012;
     s.userData.lightPhases.forEach((ph, i) => (ph.visible = (Math.floor(time * 6) + i) % 3 !== 0));
+    s.userData.radar.rotation.y += dt * 1.6;
   }
 
 
@@ -624,4 +626,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // для отладки/тестов
-window.__fly3d = { quality: LOW ? 'low' : 'high', debugCam: null, get state() { return state; }, get round() { return round; }, get planeX() { return planeX; }, get rockets() { return rockets; }, get drawCalls() { return renderer.info.render.calls; }, MAX_MULT };
+window.__fly3d = { quality: LOW ? 'low' : 'high', debugCam: null, get state() { return state; }, get round() { return round; }, get planeX() { return planeX; }, get rockets() { return rockets; }, get drawCalls() { return renderer.info.render.calls; }, get triangles() { return renderer.info.render.triangles; }, MAX_MULT };

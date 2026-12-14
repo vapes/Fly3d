@@ -14,7 +14,8 @@ export function mergeStatic(root, keep = new Set(), { castShadow = true, receive
       if (child.isMesh) {
         const m = new THREE.Matrix4().multiplyMatrices(inv, child.matrixWorld);
         const g = (child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone()).applyMatrix4(m);
-        for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+        const allowed = child.material.vertexColors ? ['position', 'normal', 'uv', 'color'] : ['position', 'normal', 'uv'];
+        for (const name of Object.keys(g.attributes)) if (!allowed.includes(name)) g.deleteAttribute(name);
         if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
         if (!byMat.has(child.material)) byMat.set(child.material, []);
         byMat.get(child.material).push(g);

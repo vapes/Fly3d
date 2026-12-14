@@ -12,7 +12,7 @@ export const SPEEDS = {
 export const STEP = 18;           // расстояние между событиями
 export const FIRST_EVENT_X = 70;  // где появляется первое событие
 export const START_ALT = 14;      // высота после взлёта
-export const DECK_Y = 2;          // высота палубы над морем
+export const DECK_Y = 4;          // высота полётной палубы над морем
 export const MAX_STEPS = 70;
 export const MAX_MULT = 250;      // потолок выигрыша
 export const MISS_CHANCE = 0.55;  // доля пустых участков, где ракета промахивается
@@ -129,14 +129,14 @@ export function generateRound(speedKey, seed = randomSeed()) {
 
   // Корабли: финальный (только при победе) и «обманки» под высоко летящим самолётом.
   const ships = [];
-  if (win) ships.push({ x: flight.landX + 6, landing: true });
+  if (win) ships.push({ x: flight.landX + 14, landing: true }); // касание в зоне аэрофинишёров
   else if (r() < 0.45) ships.push({ x: flight.landX + 34 + r() * 20, landing: false }); // почти долетел
   // авианосцы по пути: самолёт пролетает над ними высоко (на исход не влияют — исход уже решён выше)
   let lastShip = 20; // стартовый корабль
   for (const e of flight.events) {
     const alt = e.y - DECK_Y;
     if (alt > 6 && e.x - lastShip > 66 && e.x < flight.landX - 62 && r() < 0.85) {
-      ships.push({ x: e.x + 6, landing: false });
+      ships.push({ x: e.x + 10, landing: false });
       lastShip = e.x;
     }
   }
