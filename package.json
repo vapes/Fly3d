@@ -1,0 +1,10 @@
+{
+  "name": "fly3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes http-server -c-1 -p 8080 .",
+    "sim": "node tools/rtp-sim.mjs"
+  }
+}

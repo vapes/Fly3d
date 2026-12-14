@@ -1,0 +1,161 @@
+// Чистая игровая логика: генерация раунда. Не зависит от Three.js,
+// поэтому её можно запускать в Node (см. tools/rtp-sim.mjs).
+
+export const SPEEDS = {
+  slow:   { label: 'Медленно', worldSpeed: 20, rocket: 0.14, bigBonus: 0.04, rtpTarget: 0.97 },
+  normal: { label: 'Нормально', worldSpeed: 28, rocket: 0.18, bigBonus: 0.06, rtpTarget: 0.97 },
+  fast:   { label: 'Быстро',   worldSpeed: 38, rocket: 0.23, bigBonus: 0.09, rtpTarget: 0.97 },
+  turbo:  { label: 'Турбо',    worldSpeed: 52, rocket: 0.28, bigBonus: 0.13, rtpTarget: 0.97 },
+};
+
+// Геометрия маршрута (мировые единицы)
+export const STEP = 18;           // расстояние между событиями
+export const FIRST_EVENT_X = 70;  // где появляется первое событие
+export const START_ALT = 14;      // высота после взлёта
+export const DECK_Y = 2;          // высота палубы над морем
+export const MAX_STEPS = 70;
+export const MAX_MULT = 250;      // потолок выигрыша
+
+// Детерминированный ГПСЧ (mulberry32)
+export function rng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function randomSeed() {
+  if (globalThis.crypto?.getRandomValues) {
+    const a = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(a);
+    return a[0];
+  }
+  return Math.floor(Math.random() * 2 ** 32);
+}
+
+function pickBonus(r, cfg) {
+  const u = r();
+  if (u < cfg.bigBonus) {
+    const v = r();
+    if (v < 0.55) return { kind: 'mul', value: 2 };
+    if (v < 0.85) return { kind: 'mul', value: 3 };
+    if (v < 0.97) return { kind: 'mul', value: 4 };
+    return { kind: 'mul', value: 5 };
+  }
+  const v = r();
+  if (v < 0.45) return { kind: 'add', value: 0.2 };
+  if (v < 0.75) return { kind: 'add', value: 0.5 };
+  if (v < 0.93) return { kind: 'add', value: 1 };
+  if (v < 0.99) return { kind: 'add', value: 2 };
+  return { kind: 'add', value: 5 };
+}
+
+const round2 = (x) => Math.round(x * 100) / 100;
+
+// Траектория и события раунда без учёта исхода (исход решается отдельно).
+export function simulateFlight(r, cfg) {
+  const events = [];
+  let alt = START_ALT;
+  let mult = 1;
+  let x = FIRST_EVENT_X;
+
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const altBefore = alt;
+    const u = r();
+    let ev = null;
+
+    if (u < cfg.rocket) {
+      mult = round2(mult / 2);
+      alt -= 3.2;
+      ev = { type: 'rocket' };
+    } else if (u < cfg.rocket + 0.62) {
+      const b = pickBonus(r, cfg);
+      mult = b.kind === 'add' ? round2(mult + b.value) : round2(mult * b.value);
+      if (mult > MAX_MULT) mult = MAX_MULT;
+      alt += b.kind === 'mul' ? 5.5 : 3.6;
+      ev = { type: 'bonus', ...b };
+    }
+    if (alt > 26) alt = 26;
+
+    if (ev) events.push({ ...ev, x, y: altBefore + DECK_Y, altAfter: alt, mult });
+
+    // снижение до следующей точки
+    alt -= 2.3 + r() * 1.6;
+    if (alt <= 0 || i === MAX_STEPS - 1) {
+      // точка касания: где высота пересекла ноль
+      const last = events[events.length - 1];
+      const after = last && last.x === x ? last.altAfter : altBefore;
+      const frac = Math.min(1, Math.max(0.35, after / Math.max(0.01, after - alt)));
+      return { events, finalMult: mult, landX: x + STEP * frac };
+    }
+    x += STEP;
+  }
+  return { events, finalMult: mult, landX: x };
+}
+
+// Ожидаемый множитель для режима (для расчёта шанса посадки) — считаем один раз.
+const expCache = {};
+export function expectedMultiplier(speedKey, n = 150000) {
+  if (expCache[speedKey]) return expCache[speedKey];
+  const cfg = SPEEDS[speedKey];
+  const r = rng(12345);
+  let s = 0;
+  for (let i = 0; i < n; i++) s += simulateFlight(r, cfg).finalMult;
+  return (expCache[speedKey] = s / n);
+}
+
+export function landingChance(speedKey) {
+  const cfg = SPEEDS[speedKey];
+  return Math.min(0.95, cfg.rtpTarget / expectedMultiplier(speedKey));
+}
+
+// Полный раунд: события + исход + расположение кораблей.
+export function generateRound(speedKey, seed = randomSeed()) {
+  const cfg = SPEEDS[speedKey];
+  const r = rng(seed);
+  const flight = simulateFlight(r, cfg);
+  const win = r() < landingChance(speedKey);
+
+  // Корабли: финальный (только при победе) и «обманки» под высоко летящим самолётом.
+  const ships = [];
+  if (win) ships.push({ x: flight.landX + 6, landing: true });
+  else if (r() < 0.45) ships.push({ x: flight.landX + 34 + r() * 20, landing: false }); // почти долетел
+  for (const e of flight.events) {
+    if (e.y > 12 && r() < 0.12 && Math.abs(e.x - flight.landX) > 60) ships.push({ x: e.x + 8, landing: false });
+  }
+
+  return {
+    seed,
+    speed: speedKey,
+    worldSpeed: cfg.worldSpeed,
+    events: flight.events,
+    finalMult: flight.finalMult,
+    landX: flight.landX,
+    win,
+    payoutMult: win ? flight.finalMult : 0,
+    ships,
+  };
+}
+
+// Ключевые точки траектории самолёта: [x, y]
+export function buildPath(round) {
+  const pts = [[0, DECK_Y + 1.2], [28, DECK_Y + 1.6], [FIRST_EVENT_X - 18, START_ALT + DECK_Y]];
+  let cur = START_ALT + DECK_Y;
+  let lastX = FIRST_EVENT_X - 18;
+  for (const e of round.events) {
+    pts.push([e.x, e.y]);
+    const bump = e.type === 'rocket' ? 5 : 6;
+    pts.push([e.x + bump, e.altAfter + DECK_Y]);
+    cur = e.altAfter + DECK_Y;
+    lastX = e.x + bump;
+  }
+  const touchY = round.win ? DECK_Y + 1.2 : 0.6;
+  pts.push([Math.max(lastX + 4, round.landX), touchY]);
+  if (round.win) pts.push([round.landX + 26, DECK_Y + 1.2]);
+  else pts.push([round.landX + 10, -3]);
+  return pts;
+}

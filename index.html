@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Fly3D — Sky Carrier</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="top">
+    <div class="brand">FLY<span>3D</span><small>Sky Carrier</small></div>
+    <div class="balance-box">
+      <span class="lbl">Баланс</span>
+      <span id="balance">0,00</span>
+      <button id="reset" class="tiny" hidden>Пополнить</button>
+    </div>
+    <div class="top-btns">
+      <button id="rules" class="icon" title="Правила">?</button>
+      <button id="sound" class="icon" title="Звук">🔊</button>
+    </div>
+  </header>
+
+  <div id="history"></div>
+
+  <div id="mult-box">
+    <div id="mult">x1.00</div>
+    <div class="pot">Выигрыш: <span id="potential">0,00</span></div>
+  </div>
+
+  <div id="toast"></div>
+
+  <footer id="panel">
+    <div class="group">
+      <span class="lbl">Ставка</span>
+      <div class="bet">
+        <button id="bet-minus">−</button>
+        <span id="bet">1,00</span>
+        <button id="bet-plus">+</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="lbl">Скорость</span>
+      <div class="speeds">
+        <button data-speed="slow">🐢</button>
+        <button data-speed="normal">✈️</button>
+        <button data-speed="fast">⚡</button>
+        <button data-speed="turbo">🔥</button>
+      </div>
+    </div>
+    <button id="play">ИГРАТЬ</button>
+    <div id="seed"></div>
+  </footer>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Как играть</h2>
+      <ol>
+        <li>Выберите ставку и скорость, нажмите <b>ИГРАТЬ</b> (или пробел).</li>
+        <li>Самолёт взлетает с корабля и летит над океаном. Счётчик начинается с <b>x1.00</b>.</li>
+        <li>Зелёные кольца прибавляют: <b>+0.2 … +5</b>. Золотые умножают: <b>x2 … x5</b>.</li>
+        <li>Ракета попадает в самолёт и <b>делит счётчик пополам</b>.</li>
+        <li>Самолёт постепенно снижается. Сядет на корабль — выигрыш = ставка × счётчик. Упадёт в воду — ставка проиграна.</li>
+        <li>Максимальный множитель — x250.</li>
+      </ol>
+      <p>Режимы скорости:</p>
+      <ul id="chances"></ul>
+      <p class="note">Это демо-игра на виртуальные кредиты. Исход раунда определяется генератором случайных чисел в момент старта.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
