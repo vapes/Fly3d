@@ -19,7 +19,7 @@ python3 -m http.server 8080
 
 Workflow `.github/workflows/pages.yml` публикует игру при каждом пуше (и вручную через «Run workflow»).
 Один раз нужно включить Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-Адрес игры: https://vapes.github.io/fly3d/
+Адрес игры: https://vapes.github.io/Fly3d/
 
 ## Правила
 
