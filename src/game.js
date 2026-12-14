@@ -164,23 +164,33 @@ export function generateRound(speedKey, seed = randomSeed(), { layout = true } =
   }
   ships.sort((a, b) => a.x - b.x);
 
-  // Кольца-обманки на разных высотах: в каждой точке маршрута несколько колец,
-  // и заранее не видно, через какое пройдёт самолёт. Самолёт их не задевает.
+  // Кольца-обманки: рядом с частью колец висит второе — выше или ниже траектории (50/50),
+  // так что по кольцам заранее не понять, куда полетит самолёт. Самолёт их не задевает.
   const decoys = [];
-  const LO = DECK_Y + 4.5, HI = DECK_Y + 27, CLEAR = 7;
+  const overShip = (x) => ships.some((s) => x > s.x - SHIP_STERN - 4 && x < s.x + SHIP_BOW + 4) || x < 12 + SHIP_BOW + 4;
+  const minY = (x) => (overShip(x) ? DECK_Y + 4.5 : 3.6);  // над водой кольцо может висеть низко
+  const MAX_Y = DECK_Y + 28;
   const bonusAt = new Set(flight.events.filter((e) => e.type === 'bonus').map((e) => e.x));
-  for (let x = FIRST_EVENT_X; x < flight.landX + 140; x += STEP) {
+  const endX = flight.landX - 20;                          // дальше траектория уходит вниз на посадку
+  let fakeY = y(endX);                                     // «продолжение» маршрута за точкой финала
+  for (let x = FIRST_EVENT_X; x < flight.landX + 130; x += STEP) {
     const isBonus = bonusAt.has(x);
-    const n = isBonus ? 1 + (r() < 0.5 ? 1 : 0) : r() < 0.15 ? 0 : 1 + (r() < 0.45 ? 1 : 0);
-    const taken = isBonus ? [flight.events.find((e) => e.x === x && e.type === 'bonus').y] : [];
-    for (let k = 0, tries = 0; k < n && tries < 20; tries++) {
-      const yy = LO + r() * (HI - LO);
-      if ([x - 3, x, x + 3].some((t) => Math.abs(y(t) - yy) < CLEAR)) continue; // слишком близко к траектории
-      if (taken.some((v) => Math.abs(v - yy) < 6.5)) continue;                   // не налезать на другие кольца
-      taken.push(yy);
-      decoys.push({ x, y: yy, ...pickBonus(r, cfg), decoy: true });
-      k++;
+    const chance = isBonus ? 0.65 : 0.35;
+    if (x >= endX) {
+      // за финалом кольца продолжают «маршрут», как будто полёт идёт дальше
+      fakeY = Math.min(MAX_Y - 4, Math.max(minY(x) + 2, fakeY + (r() - 0.6) * 7));
+      if (r() < 0.75) decoys.push({ x, y: fakeY, ...pickBonus(r, cfg), decoy: true });
+      continue;
     }
+    if (r() >= chance) continue;
+    const ys = [x - 3, x, x + 3].map(y);
+    const lo = Math.min(...ys), hi = Math.max(...ys);
+    const below = lo - 5.5 - r() * 3.5, above = hi + 6.5 + r() * 3.5; // ниже/выше траектории с запасом
+    const canBelow = below >= minY(x), canAbove = above <= MAX_Y;
+    // сторона 50/50; когда самолёт низко и снизу места нет, обманку сверху ставим реже,
+    // иначе «самолёт всегда в нижнем кольце» снова стало бы правилом
+    const up = canBelow ? r() < 0.5 : r() < 0.12;
+    if (up ? canAbove : canBelow) decoys.push({ x, y: up ? above : below, ...pickBonus(r, cfg), decoy: true });
   }
 
   return {
