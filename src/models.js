@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic } from './merge.js';
 
 const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, flatShading: true, ...extra });
 
@@ -52,19 +53,23 @@ export function createShip(isLaunch = false) {
   mast.position.set(-2, DECK_TOP + 8, -6.3);
   g.add(mast);
 
-  // мигающие огни по краю палубы
-  const lights = [];
-  for (let i = -20; i <= 24; i += 4) {
+  // мигающие огни по краю палубы: три фазы бегущей волны, каждая — один склеенный меш
+  const phases = [0, 1, 2].map(() => new THREE.Group());
+  const lightMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: 0x3dff8a }));
+  const lightGeo = new THREE.SphereGeometry(0.22, 6, 4);
+  let k = 0;
+  for (let i = -20; i <= 24; i += 4, k++) {
     for (const s of [-1, 1]) {
-      const l = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 4), new THREE.MeshBasicMaterial({ color: 0x3dff8a }));
+      const l = new THREE.Mesh(lightGeo, lightMats[k % 3]);
       l.position.set(i, DECK_TOP + 0.2, s * 5.6);
-      g.add(l);
-      lights.push(l);
+      phases[k % 3].add(l);
     }
   }
-  g.userData.lights = lights;
+  for (const ph of phases) { g.add(ph); mergeStatic(ph, new Set(), { castShadow: false, receiveShadow: false }); }
+  g.userData.lightPhases = phases;
 
   shadowAll(g);
+  mergeStatic(g, new Set(phases));
   return g;
 }
 export const DECK_TOP = 2; // совпадает с DECK_Y в game.js
@@ -156,5 +161,6 @@ export function createCloud(r, detail = 2) {
     m.position.set(i * 2.8 - n * 1.4 + r() * 1.5, r() * 1.8, (r() - 0.5) * 3);
     g.add(m);
   }
+  mergeStatic(g, new Set(), { castShadow: false, receiveShadow: false }); // одно облако — одна отрисовка
   return g;
 }

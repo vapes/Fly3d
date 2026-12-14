@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeStatic } from './merge.js';
 
 // Детализированный красный биплан.
 // Оси: +X — нос, +Y — верх, +Z — правое крыло (левое — -Z).
@@ -510,35 +510,6 @@ export function createPlane({ lod = 'high' } = {}) {
     if (o.isMesh && o !== disc) { o.castShadow = true; o.receiveShadow = HI; }
   });
   return plane;
-}
-
-// Склеивает неподвижные детали в один меш на материал: вместо ~300 отрисовок остаётся ~25.
-function mergeStatic(root, moving) {
-  root.updateMatrixWorld(true);
-  const byMat = new Map();
-  const remove = [];
-  const visit = (obj) => {
-    for (const child of [...obj.children]) {
-      if (moving.has(child)) continue;
-      if (child.isMesh) {
-        const g = (child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone()).applyMatrix4(child.matrixWorld);
-        for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
-        if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-        if (!byMat.has(child.material)) byMat.set(child.material, []);
-        byMat.get(child.material).push(g);
-        remove.push(child);
-      }
-      visit(child);
-    }
-  };
-  visit(root);
-  for (const m of remove) m.parent.remove(m);
-  // пустые группы (колёса, знаки, пилот) больше не нужны
-  for (const child of [...root.children]) if (child.isGroup && !moving.has(child) && child.children.length === 0) root.remove(child);
-  for (const [material, geos] of byMat) {
-    const merged = mergeGeometries(geos, false);
-    root.add(new THREE.Mesh(merged, material));
-  }
 }
 
 // Анимация подвижных частей.

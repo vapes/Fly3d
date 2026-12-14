@@ -107,30 +107,51 @@ function recycleBackground(cx) {
 }
 
 // ================= Частицы =================
+// Все частицы — один InstancedMesh: дым, искры, брызги и конфетти рисуются за одну отрисовку.
+// Вместо прозрачности частица к концу жизни уменьшается.
+const MAX_PARTICLES = LOW ? 350 : 800;
+const pMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }), MAX_PARTICLES);
+pMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+pMesh.frustumCulled = false;
+const _white = new THREE.Color(1, 1, 1);
+for (let i = 0; i < MAX_PARTICLES; i++) pMesh.setColorAt(i, _white);
+pMesh.count = 0;
+scene.add(pMesh);
 const particles = [];
-const pGeo = new THREE.IcosahedronGeometry(0.6, 0); // округлые «клубы» вместо кубиков
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3();
 // carry — скорость по X, которую частицы наследуют от самолёта (чтобы не летели назад в камеру)
 function burst(pos, color, count, { speed = 10, size = 0.5, life = 1, gravity = -14, spread = 1, carry = 0 } = {}) {
+  const c = new THREE.Color(color);
   for (let i = 0; i < count; i++) {
-    const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
-    m.position.copy(pos);
-    m.scale.setScalar(size * (0.5 + Math.random()));
+    if (particles.length >= MAX_PARTICLES) particles.shift(); // самые старые уступают место
     const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3 * spread, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random()));
     v.x += carry;
-    scene.add(m);
-    particles.push({ m, v, life, max: life, gravity, spin: (Math.random() - 0.5) * 10 });
+    particles.push({
+      p: pos.clone(), v, life, max: life, gravity, color: c,
+      size: size * (0.5 + Math.random()), spin: (Math.random() - 0.5) * 10, rot: Math.random() * 6,
+    });
   }
 }
 function updateParticles(dt) {
-  for (let i = particles.length - 1; i >= 0; i--) {
+  let n = 0;
+  for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
     p.life -= dt;
-    if (p.life <= 0) { scene.remove(p.m); p.m.material.dispose(); particles.splice(i, 1); continue; }
+    if (p.life <= 0) continue;
     p.v.y += p.gravity * dt;
-    p.m.position.addScaledVector(p.v, dt);
-    p.m.rotation.x += p.spin * dt; p.m.rotation.y += p.spin * dt;
-    p.m.material.opacity = Math.min(1, (p.life / p.max) * 1.5);
+    p.p.addScaledVector(p.v, dt);
+    p.rot += p.spin * dt;
+    const k = Math.min(1, (p.life / p.max) * 1.6);
+    _q.setFromEuler(_e.set(p.rot, p.rot * 0.7, 0));
+    _m4.compose(p.p, _q, _s.setScalar(p.size * k));
+    pMesh.setMatrixAt(n, _m4);
+    pMesh.setColorAt(n, p.color);
+    particles[n++] = p;
   }
+  particles.length = n;
+  pMesh.count = n;
+  pMesh.instanceMatrix.needsUpdate = true;
+  if (pMesh.instanceColor) pMesh.instanceColor.needsUpdate = true;
 }
 
 // ================= Объекты игры =================
@@ -294,18 +315,24 @@ function pathY(x) {
   return path[path.length - 1][1];
 }
 
-// Манёвр уклонения: плавный уход в сторону и вверх вокруг точки промаха
-const DODGE_Z = 7, DODGE_Y = 2.2, DODGE_W = 10;
+// Манёвр уклонения. Самолёт дёргается от КАЖДОЙ ракеты в последний момент:
+// при промахе успевает уйти далеко, при попадании — лишь чуть-чуть, и ракета его догоняет.
+// До последних долей секунды попадание и промах выглядят одинаково.
+const DODGE = { miss: { z: 7, y: 2.2, after: 12 }, rocket: { z: 2.2, y: 0.7, after: 8 } };
+const DODGE_BEFORE = 6; // насколько заранее (в единицах пути) начинается рывок
+// куда уворачивается самолёт; ракета всегда заходит с противоположной стороны
+const dodgeSide = (e) => (e.type === 'miss' ? e.side : Math.floor(e.x / 18) % 2 ? 1 : -1);
 function dodgeAt(x) {
   let z = 0, y = 0;
   if (!round) return { z, y };
   for (const e of round.events) {
-    if (e.type !== 'miss') continue;
-    const d = (x - e.x) / DODGE_W;
+    const cfg = DODGE[e.type];
+    if (!cfg) continue;
+    const d = (x - e.x) / (x < e.x ? DODGE_BEFORE : cfg.after);
     if (Math.abs(d) > 3) continue;
     const g = Math.exp(-d * d);
-    z += e.side * DODGE_Z * g;
-    y += DODGE_Y * g;
+    z += dodgeSide(e) * cfg.z * g;
+    y += cfg.y * g;
   }
   return { z, y };
 }
@@ -381,12 +408,11 @@ function update(dt, time) {
     for (const r of rockets) {
       if (r.done) continue;
       const miss = r.ev.type === 'miss';
-      if (!r.spawned && planeX >= r.ev.x - (miss ? Math.max(35, round.worldSpeed * 1.2) : lead)) {
+      if (!r.spawned && planeX >= r.ev.x - lead) {
         r.spawned = true;
         r.startX = planeX;
-        // попадание: ракета идёт навстречу; промах: заходит сбоку и пересекает курс перед носом самолёта
-        if (miss) r.from.set(r.ev.x + 10, r.ev.y - 7, r.ev.side * 42);
-        else r.from.set(r.ev.x + 30, -2, (Math.random() < 0.5 ? -1 : 1) * 26);
+        // подлёт одинаковый для попадания и промаха: снизу-спереди, со стороны, противоположной уклонению
+        r.from.set(r.ev.x + 30, -2, -dodgeSide(r.ev) * 26);
         r.obj = createRocket();
         scene.add(r.obj); roundObjects.push(r.obj);
         sfx.rocketLaunch();
@@ -397,22 +423,23 @@ function update(dt, time) {
         if (r.vel.lengthSq() > 0.01) r.obj.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), r.vel.clone().normalize());
         r.obj.userData.flame.scale.set(1, 0.7 + Math.random() * 0.6, 1);
         if (Math.random() < 0.6) burst(r.obj.position, 0xdddddd, 1, { speed: 1, size: 0.7, life: 0.8, gravity: 1 });
-        if (r.passT > 1.1) {
+        if (r.passT > 0.3) {
+          // проскочила мимо — самоликвидация в воздухе позади самолёта
           r.done = true;
           scene.remove(r.obj);
           sfx.pop();
-          burst(r.obj.position, 0xff8a2b, 18, { speed: 10, size: 0.5, life: 0.7, gravity: -2 });
-          burst(r.obj.position, 0x666666, 8, { speed: 4, size: 0.6, life: 1.1, gravity: 2 });
+          burst(r.obj.position, 0xff8a2b, 14, { speed: 8, size: 0.35, life: 0.6, gravity: -2, carry: planeV * 0.5 });
+          burst(r.obj.position, 0x666666, 6, { speed: 3, size: 0.4, life: 0.9, gravity: 2, carry: planeV * 0.5 });
         }
         continue;
       }
       if (r.spawned && r.obj) {
         const k = Math.min(1, (planeX - r.startX) / (r.ev.x - r.startX));
-        // при промахе ракета целится в точку, где самолёт был бы без манёвра
-        const to = miss ? new THREE.Vector3(r.ev.x + 3, r.ev.y - 0.8, 0) : new THREE.Vector3(r.ev.x, r.ev.y, 0);
-        const ctrl = miss
-          ? new THREE.Vector3(r.ev.x + 6, r.ev.y - 1, r.ev.side * 16)
-          : new THREE.Vector3((r.from.x + to.x) / 2 + 10, to.y + 8, r.from.z * 0.5);
+        // попадание: цель — где самолёт окажется с учётом короткого рывка;
+        // промах: цель — где он был бы без манёвра (а он уходит далеко в сторону)
+        const dz = dodgeAt(r.ev.x);
+        const to = miss ? new THREE.Vector3(r.ev.x, r.ev.y - 0.6, 0) : new THREE.Vector3(r.ev.x, r.ev.y + dz.y, dz.z);
+        const ctrl = new THREE.Vector3((r.from.x + to.x) / 2 + 10, to.y + 8, r.from.z * 0.5);
         const p = new THREE.Vector3()
           .copy(r.from).multiplyScalar((1 - k) ** 2)
           .addScaledVector(ctrl, 2 * (1 - k) * k)
@@ -506,7 +533,7 @@ function update(dt, time) {
   for (const s of [launchShip, ...ships]) {
     s.position.y = Math.sin(time * 0.8 + s.position.x) * 0.15;
     s.rotation.x = Math.sin(time * 0.6 + s.position.x) * 0.012;
-    s.userData.lights.forEach((l, i) => (l.visible = Math.floor(time * 3 - i * 0.25) % 3 !== 0));
+    s.userData.lightPhases.forEach((ph, i) => (ph.visible = (Math.floor(time * 6) + i) % 3 !== 0));
   }
 
 

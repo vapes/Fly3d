@@ -131,8 +131,14 @@ export function generateRound(speedKey, seed = randomSeed()) {
   const ships = [];
   if (win) ships.push({ x: flight.landX + 6, landing: true });
   else if (r() < 0.45) ships.push({ x: flight.landX + 34 + r() * 20, landing: false }); // почти долетел
+  // авианосцы по пути: самолёт пролетает над ними высоко (на исход не влияют — исход уже решён выше)
+  let lastShip = 20; // стартовый корабль
   for (const e of flight.events) {
-    if (e.y > 12 && r() < 0.12 && Math.abs(e.x - flight.landX) > 60) ships.push({ x: e.x + 8, landing: false });
+    const alt = e.y - DECK_Y;
+    if (alt > 6 && e.x - lastShip > 66 && e.x < flight.landX - 62 && r() < 0.85) {
+      ships.push({ x: e.x + 6, landing: false });
+      lastShip = e.x;
+    }
   }
 
   return {
