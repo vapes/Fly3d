@@ -534,7 +534,12 @@ function update(dt, time) {
   for (const s of [launchShip, ...ships]) {
     s.position.y = Math.sin(time * 0.8 + s.position.x) * 0.15;
     s.rotation.x = Math.sin(time * 0.6 + s.position.x) * 0.012;
-    s.userData.lightPhases.forEach((ph, i) => (ph.visible = (Math.floor(time * 6) + i) % 3 !== 0));
+    // дальние корабли упрощаем: мелкие огни и радар там всё равно не видны, а за туманом корабль не рисуем
+    const dist = Math.abs(s.position.x - camera.position.x);
+    s.visible = dist < 470;
+    const near = dist < 170;
+    s.userData.lightPhases.forEach((ph, i) => (ph.visible = near && (Math.floor(time * 6) + i) % 3 !== 0));
+    s.userData.radar.visible = near;
     s.userData.radar.rotation.y += dt * 1.6;
   }
 

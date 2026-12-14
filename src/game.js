@@ -137,19 +137,30 @@ export function generateRound(speedKey, seed = randomSeed()) {
   }
   flight.events.sort((a, b) => a.x - b.x);
 
-  // Корабли: финальный (только при победе) и «обманки» под высоко летящим самолётом.
+  // Корабли. Цепочка авианосцев идёт без разрывов до горизонта и дальше точки финала,
+  // чтобы по кораблям нельзя было заранее понять исход: самолёт всегда «тянет» к следующему.
+  // Расстановка делается после розыгрыша исхода и на него не влияет.
   const ships = [];
-  if (win) ships.push({ x: flight.landX + 14, landing: true }); // касание в зоне аэрофинишёров
-  else if (r() < 0.45) ships.push({ x: flight.landX + 34 + r() * 20, landing: false }); // почти долетел
-  // авианосцы по пути: самолёт пролетает над ними высоко (на исход не влияют — исход уже решён выше)
-  let lastShip = 20; // стартовый корабль
-  for (const e of flight.events) {
-    const alt = e.y - DECK_Y;
-    if (alt > 6 && e.x - lastShip > 120 && e.x < flight.landX - 100 && r() < 0.95) {
-      ships.push({ x: e.x + 10, landing: false });
-      lastShip = e.x;
-    }
+  const SHIP_STERN = 24, SHIP_BOW = 29;  // протяжённость корабля от его центра
+  const gap = () => 110 + r() * 45;       // расстояние между соседними кораблями
+  const finalX = win
+    ? flight.landX + 14                    // касание в зоне аэрофинишёров
+    : flight.landX + 30 + r() * 40;        // самолёт не дотянул до ближайшего корабля
+  ships.push({ x: finalX, landing: win });
+  // впереди — ещё корабли, чтобы горизонт не «заканчивался»
+  for (let x = finalX + gap(); x < finalX + 480; x += gap()) ships.push({ x, landing: false });
+  // позади — корабли, над которыми самолёт пролетает высоко
+  const y = pathSampler({ events: flight.events, win, landX: flight.landX });
+  const clear = (x) => {
+    for (let t = x - SHIP_STERN - 4; t <= x + SHIP_BOW + 4; t += 3) if (y(t) - DECK_Y < 6.5) return false;
+    return true;
+  };
+  const FIRST_SHIP = 12 + 125;             // не слишком близко к стартовому кораблю
+  for (let x = finalX - gap(); x > FIRST_SHIP; ) {
+    if (clear(x)) { ships.push({ x, landing: false }); x -= gap(); }
+    else x -= 6;                           // самолёт здесь слишком низко — сдвигаем корабль назад
   }
+  ships.sort((a, b) => a.x - b.x);
 
   return {
     seed,
@@ -161,6 +172,23 @@ export function generateRound(speedKey, seed = randomSeed()) {
     win,
     payoutMult: win ? flight.finalMult : 0,
     ships,
+  };
+}
+
+// Высота траектории в точке x (та же интерполяция, что и в рендере).
+export function pathSampler(round) {
+  const pts = buildPath(round);
+  return (x) => {
+    if (x <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i++) {
+      const [x1, y1] = pts[i];
+      if (x <= x1) {
+        const [x0, y0] = pts[i - 1];
+        const s = (1 - Math.cos(Math.PI * (x - x0) / (x1 - x0))) / 2;
+        return y0 + (y1 - y0) * s;
+      }
+    }
+    return pts[pts.length - 1][1];
   };
 }
 
