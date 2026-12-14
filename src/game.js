@@ -135,7 +135,7 @@ export function generateRound(speedKey, seed = randomSeed()) {
   let lastShip = 20; // стартовый корабль
   for (const e of flight.events) {
     const alt = e.y - DECK_Y;
-    if (alt > 6 && e.x - lastShip > 66 && e.x < flight.landX - 62 && r() < 0.85) {
+    if (alt > 6 && e.x - lastShip > 120 && e.x < flight.landX - 100 && r() < 0.95) {
       ships.push({ x: e.x + 10, landing: false });
       lastShip = e.x;
     }
