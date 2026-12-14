@@ -15,6 +15,12 @@ npm start            # http-server на http://localhost:8080
 python3 -m http.server 8080
 ```
 
+## Деплой на GitHub Pages
+
+Workflow `.github/workflows/pages.yml` публикует игру при каждом пуше (и вручную через «Run workflow»).
+Один раз нужно включить Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+Адрес игры: https://vapes.github.io/fly3d/
+
 ## Правила
 
 - Счётчик начинается с **x1.00**.
