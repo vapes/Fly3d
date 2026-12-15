@@ -5,9 +5,6 @@
 
 Сделано на [Three.js](https://threejs.org) без сборки: чистые ES-модули, библиотека лежит в `vendor/`.
 
-В этом же репозитории — вторая игра, **Фонари удачи 3D** (Plinko наоборот, китайская тематика):
-папка [`plinko/`](plinko/README.md), адрес после деплоя `https://vapes.github.io/Fly3d/plinko/`.
-
 ## Запуск
 
 Нужен любой статический сервер (из `file://` ES-модули не грузятся):
@@ -23,6 +20,8 @@ python3 -m http.server 8080
 Workflow `.github/workflows/pages.yml` публикует игру при каждом пуше (и вручную через «Run workflow»).
 Один раз нужно включить Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 Адрес игры: https://vapes.github.io/Fly3d/
+
+Вторая игра — кости «Три кости» (`dice/`): https://vapes.github.io/Fly3d/dice/
 
 ## Правила
 

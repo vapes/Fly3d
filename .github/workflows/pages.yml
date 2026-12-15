@@ -23,14 +23,14 @@ jobs:
       - name: Check game logic
         run: |
           node tools/rtp-sim.mjs 20000
-          node plinko/tools/rtp.mjs 20000
+          node dice/tools/rtp.mjs 20000
 
       - name: Build site folder
         run: |
           mkdir _site
           cp -r index.html style.css favicon.svg src vendor _site/
-          mkdir _site/plinko
-          cp -r plinko/index.html plinko/style.css plinko/favicon.svg plinko/src _site/plinko/
+          mkdir _site/dice
+          cp -r dice/index.html dice/style.css dice/favicon.svg dice/src _site/dice/
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v6

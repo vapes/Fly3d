@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Три кости 3D</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/", "cannon-es": "../vendor/cannon-es.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="top">
+    <div class="brand">ТРИ <span>КОСТИ</span><small>Dice 3D</small></div>
+    <div class="balance-box">
+      <span class="lbl">Баланс</span>
+      <span id="balance">0,00</span>
+      <button id="reset" class="tiny" hidden>Пополнить</button>
+    </div>
+    <div class="top-btns">
+      <button id="rules" class="icon" title="Правила">?</button>
+      <button id="sound" class="icon" title="Звук">🔊</button>
+    </div>
+  </header>
+
+  <div id="history"></div>
+  <div id="result"><div class="dice" id="result-dice"></div><div class="sum" id="result-sum"></div><div class="win" id="result-win"></div></div>
+  <div id="popups"></div>
+
+  <footer id="panel">
+    <div class="board" id="board">
+      <div class="row main"></div>
+      <div class="row totals"></div>
+      <div class="row triples"></div>
+    </div>
+    <div class="controls">
+      <div class="chips" id="chips"></div>
+      <div class="actions">
+        <button id="undo" class="act" title="Отменить последнюю фишку">↶</button>
+        <button id="clear" class="act" title="Убрать все фишки">✕</button>
+        <button id="double" class="act" title="Удвоить ставки">×2</button>
+        <button id="repeat" class="act" title="Повторить прошлые ставки">⟳</button>
+        <div class="stake-total"><span class="lbl">Ставка</span><b id="stake">0,00</b></div>
+        <button id="roll">БРОСИТЬ</button>
+      </div>
+    </div>
+  </footer>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Три кости — правила</h2>
+      <ol>
+        <li>Выберите фишку и нажмите на поля стола, чтобы поставить. Можно ставить на несколько полей сразу.</li>
+        <li>Нажмите <b>БРОСИТЬ</b> (или пробел) — три кости вылетают из стакана и катятся по столу.</li>
+        <li>Когда кости остановятся, выигравшие поля платят ставку × множитель (множитель включает саму ставку).</li>
+        <li><b>Малое</b> (сумма 4–10), <b>Большое</b> (11–17), <b>Чёт</b>, <b>Нечёт</b> проигрывают при любом триплете — трёх одинаковых числах.</li>
+      </ol>
+      <div id="pay-table"></div>
+      <p class="note">Кости честные: результат выпадает случайно, а физика броска считается заново на каждый бросок. Игра на виртуальные кредиты, баланс хранится в этом браузере.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
