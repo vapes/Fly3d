@@ -354,40 +354,6 @@ export function createDepot() {
   return g;
 }
 
-// ---------------- Пальма (одна геометрия с цветами вершин — для InstancedMesh) ----------------
-function colorize(geo, hex) {
-  const c = new THREE.Color(hex);
-  const n = geo.attributes.position.count;
-  const a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
-  geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  return geo;
-}
-export function palmGeometry(height = 9, lean = 0.8, seed = 1) {
-  const parts = [];
-  const pts = [];
-  for (let i = 0; i <= 6; i++) { const t = i / 6; pts.push(new THREE.Vector3(lean * t * t, t * height, 0)); }
-  const trunk = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 8, 0.22, 6, false);
-  parts.push(colorize(trunk.toNonIndexed(), 0x6b5137));
-  const top = pts[pts.length - 1];
-  let s = seed;
-  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  for (let i = 0; i < 8; i++) {
-    const leaf = new THREE.ConeGeometry(0.55, 4.2, 4, 1);
-    leaf.translate(0, 2.1, 0);
-    leaf.scale(1, 1, 0.22);
-    leaf.rotateZ(-(1.15 + rnd() * 0.5));
-    leaf.rotateY((i / 8) * Math.PI * 2 + rnd() * 0.4);
-    leaf.translate(top.x, top.y, top.z);
-    parts.push(colorize(leaf.toNonIndexed(), i % 2 ? 0x2f6b34 : 0x3f8240));
-  }
-  const nut = new THREE.SphereGeometry(0.42, 6, 4);
-  nut.translate(top.x, top.y - 0.2, 0);
-  parts.push(colorize(nut.toNonIndexed(), 0x4a3a24));
-  for (const p of parts) { for (const k of Object.keys(p.attributes)) if (!['position', 'normal', 'color'].includes(k)) p.deleteAttribute(k); }
-  return parts;
-}
-
 // Неоновый рекламный щит
 export function createBillboard(lines, color, bg = '#140a22') {
   const g = new THREE.Group();

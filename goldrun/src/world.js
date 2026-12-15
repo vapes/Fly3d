@@ -1,7 +1,8 @@
 // Окружение: закатное небо, дорога, болотистые обочины с пальмами, неоновые щиты, город на горизонте.
 // Всё бесконечно переиспользуется вдоль оси x вслед за камерой.
 import * as THREE from 'three';
-import { palmGeometry, createBillboard } from './models.js';
+import { createBillboard } from './models.js';
+import { palmGeometry, palmMaterial } from './palms.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ROAD_EDGE } from './game.js';
 
@@ -130,27 +131,44 @@ export function createWorld(scene, renderer, { low }) {
     canals.push(m);
   }
 
-  // ---- пальмы (InstancedMesh, 3 варианта) ----
-  const palmMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
-  const palmSets = [];
-  const PALM_SPAN = 600;
+  // ---- пальмы (InstancedMesh на каждый вид) ----
+  // Вдоль дороги — аллея высоких вашингтоний, дальше — кокосовые рощи и молодые пальмы.
+  const palmMat = palmMaterial();
+  const PALM_SPAN = 640;
   let seed = 3;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const variants = [[9, 0.9], [11.5, 1.6], [7.5, 0.4]];
-  const perVar = low ? 34 : 56;
-  for (let v = 0; v < 3; v++) {
-    const geo = mergeGeometries(palmGeometry(variants[v][0], variants[v][1], 7 + v * 13), false);
-    const im = new THREE.InstancedMesh(geo, palmMat, perVar);
-    im.castShadow = true;
-    im.frustumCulled = false;
-    const items = [];
-    for (let i = 0; i < perVar; i++) {
-      const side = rnd() < 0.5 ? 1 : -1;
-      const near = rnd() < 0.55;
-      items.push({ x: rnd() * PALM_SPAN - 100, z: side * (near ? 10.5 + rnd() * 5 : 40 + rnd() * 8), rot: rnd() * 6.28, s: 0.8 + rnd() * 0.45, hidden: false });
+  const KINDS = [['fan', 11], ['fan', 29], ['coconut', 5], ['coconut', 17], ['coconut', 41], ['young', 7], ['young', 23]];
+  const palmSets = KINDS.map(([kind, sd]) => ({ kind, geo: palmGeometry(kind, sd, { low }), items: [] }));
+  const ofKind = (k) => palmSets.filter((p) => p.kind === k);
+  const pick = (k) => { const a = ofKind(k); return a[Math.floor(rnd() * a.length)]; };
+  const avenueStep = low ? 22 : 16;
+  for (const side of [1, -1]) {
+    for (let x = -100 + rnd() * 8; x < PALM_SPAN - 100; x += avenueStep + (rnd() - 0.5) * 4) {
+      if (rnd() < 0.1) continue;                         // редкие пропуски
+      const set = rnd() < 0.82 ? pick('fan') : pick('coconut');
+      set.items.push({ x, z: side * (11.2 + rnd() * 1.6), rot: rnd() * 6.28, s: 0.9 + rnd() * 0.25 });
     }
-    scene.add(im);
-    palmSets.push({ im, items });
+  }
+  // рощи: группы по 2–5 пальм
+  const groves = low ? 26 : 46;
+  for (let g = 0; g < groves; g++) {
+    const side = rnd() < 0.5 ? 1 : -1;
+    const gx = rnd() * PALM_SPAN - 100, gz = side * (17 + rnd() * 32);
+    const n = 2 + Math.floor(rnd() * 4);
+    for (let i = 0; i < n; i++) {
+      const set = rnd() < 0.6 ? pick('coconut') : rnd() < 0.6 ? pick('young') : pick('fan');
+      const z = gz + (rnd() - 0.5) * 9;
+      if (Math.abs(z) < 15 || Math.abs(z) > 50) continue;
+      set.items.push({ x: gx + (rnd() - 0.5) * 12, z, rot: rnd() * 6.28, s: 0.8 + rnd() * 0.4 });
+    }
+  }
+  for (const set of palmSets) {
+    set.im = new THREE.InstancedMesh(set.geo, palmMat, Math.max(1, set.items.length));
+    set.im.count = set.items.length;
+    set.im.castShadow = true;
+    set.im.receiveShadow = true;
+    set.im.frustumCulled = false;
+    scene.add(set.im);
   }
 
   // ---- столбы ЛЭП вдоль правой стороны ----
@@ -216,7 +234,7 @@ export function createWorld(scene, renderer, { low }) {
         while (it.x > cx + PALM_SPAN - 100) { it.x -= PALM_SPAN; moved = true; }
         if (!moved) return;
         dirty = true;
-        it.hidden = blocked(it.x, it.z, 3.5);
+        it.hidden = blocked(it.x, it.z, set.kind === 'fan' ? 2.5 : 4.5);
         _q.setFromAxisAngle(_up, it.rot);
         _s.setScalar(it.hidden ? 0.0001 : it.s);
         _m.compose(_p.set(it.x, 0, it.z), _q, _s);
@@ -255,6 +273,7 @@ export function createWorld(scene, renderer, { low }) {
       for (const c of canals) c.position.x = Math.round(cx / 20) * 20;
       city.position.set(camera.position.x, 0, camera.position.z);
       placePalms(cx, false);
+      palmMat.userData.uTime.value = performance.now() / 1000;
       // солнце следует за грузовиком
       sun.position.set(cx + 10 + SUN_DIR.x * 100, 52, SUN_DIR.z * 100);
       sun.target.position.set(cx + 10, 0, 0);
