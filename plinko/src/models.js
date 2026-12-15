@@ -6,8 +6,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mergeStatic } from './merge.js';
 
 export const PEG_R = 0.1;      // радиус штырька
-export const LANTERN_R = 0.32;   // радиус фонарика (по горизонтали)
-export const LANTERN_SY = 1.12;  // фонарик чуть вытянут по вертикали
+export const LANTERN_R = 0.37;   // радиус фонарика (по горизонтали)
+export const LANTERN_SY = 1.2;   // фонарик вытянут по вертикали (по высоте места между рядами больше)
 
 const CJK = '"Noto Serif SC","Songti SC","STSong","SimSun","PingFang SC","Hiragino Sans GB","WenQuanYi Zen Hei",serif';
 
@@ -95,19 +95,19 @@ export function createLantern({ lod = 'high' } = {}) {
   const hi = lod !== 'low';
   if (!lanternTpl[lod]) {
     const m = mats();
-    const R = LANTERN_R;
+    const R = LANTERN_R, Y = R * LANTERN_SY; // Y — половина высоты корпуса
     const g = new THREE.Group();
     const tex = lanternTexture(hi);
     const bodyMat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9, roughness: 0.65 });
     g.add(sc(mesh(new THREE.SphereGeometry(R, hi ? 22 : 12, hi ? 14 : 9), bodyMat), 1, LANTERN_SY, 1));
     const capG = new THREE.CylinderGeometry(R * 0.5, R * 0.58, R * 0.2, hi ? 16 : 8);
-    g.add(mesh(capG, m.gold, 0, R * 1.08, 0));
-    g.add(mesh(capG, m.gold, 0, -R * 1.08, 0, Math.PI));
-    g.add(mesh(new THREE.TorusGeometry(R * 0.13, R * 0.035, 6, hi ? 12 : 8), m.gold, 0, R * 1.3, 0));
+    g.add(mesh(capG, m.gold, 0, Y * 0.96, 0));
+    g.add(mesh(capG, m.gold, 0, -Y * 0.96, 0, Math.PI));
+    g.add(mesh(new THREE.TorusGeometry(R * 0.13, R * 0.035, 6, hi ? 12 : 8), m.gold, 0, Y * 1.16, 0));
     // кисточка снизу
-    g.add(mesh(new THREE.SphereGeometry(R * 0.08, 8, 6), m.gold, 0, -R * 1.3, 0));
-    g.add(mesh(new THREE.CylinderGeometry(R * 0.03, R * 0.03, R * 0.25, 5), m.red, 0, -R * 1.45, 0));
-    g.add(mesh(new THREE.ConeGeometry(R * 0.16, R * 0.55, hi ? 10 : 6, 1, true), m.red, 0, -R * 1.8, 0));
+    g.add(mesh(new THREE.SphereGeometry(R * 0.08, 8, 6), m.gold, 0, -Y * 1.16, 0));
+    g.add(mesh(new THREE.CylinderGeometry(R * 0.03, R * 0.03, R * 0.25, 5), m.red, 0, -Y * 1.3, 0));
+    g.add(mesh(new THREE.ConeGeometry(R * 0.16, R * 0.55, hi ? 10 : 6, 1, true), m.red, 0, -Y * 1.6, 0));
     mergeStatic(g, new Set(), { castShadow: false, receiveShadow: false });
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: getGlowTexture(), color: 0xff9a40, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.75 }));
     glow.scale.setScalar(R * 6);

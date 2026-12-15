@@ -94,6 +94,10 @@ const coins = particleSystem(new THREE.CylinderGeometry(0.11, 0.11, 0.025, LOW ?
 // ================= Поле =================
 const ROW_H = 0.9;                                   // расстояние между рядами (шаг по горизонтали = 1)
 const CONTACT = LANTERN_R * LANTERN_SY + PEG_R * 0.9; // насколько ниже штырька центр фонарика в момент касания
+// На телефоне фонарик дополнительно чуть крупнее и ближе к камере — пролетает перед штырьками.
+const NARROW = () => window.innerWidth < 700;
+const lanternScale = () => (NARROW() ? 1.25 : 1);
+const lanternZ = () => (NARROW() ? 0.45 : 0.2);
 const BOWL_Y = -1.6;
 const pegRowStart = (r) => (r * (r + 5)) / 2;         // индекс первого штырька ряда r (в ряду r — r+3 штырька)
 const MAX_PEGS = pegRowStart(Math.max(...ROWS));
@@ -217,7 +221,7 @@ function fitCamera() {
   if (!board) return;
   const topPx = ui.top.offsetHeight + (w < 700 ? 30 : 4), botPx = ui.panel.offsetHeight + 4; // на телефоне под шапкой строка истории
   const avail = Math.max(0.3, (h - topPx - botPx) / h);
-  const halfW = board.half + 1.6;
+  const halfW = board.half + (camera.aspect < 1 ? 1.42 : 1.6); // на узком экране — впритык к колоннам
   const yMin = board.yBottom - 0.2, yMax = board.topY;
   const ch = yMax - yMin, cy = (yMax + yMin) / 2;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -340,7 +344,7 @@ function launch() {
   pts.push({ x: res.slot - res.rows / 2, y: board.stripY - 0.05 });
 
   const obj = createLantern({ lod: LOD });
-  obj.position.set(pts[0].x, pts[0].y, 0.15);
+  obj.position.set(pts[0].x, pts[0].y, lanternZ());
   obj.scale.setScalar(0.01);
   scene.add(obj);
   flights.push({ res, bet: store.bet, obj, pts, hits, t: 0, seg: 0, absorb: -1, spin: (Math.random() - 0.5) * 2 });
@@ -360,7 +364,7 @@ function updateFlights(dt, time) {
       // фонарик входит в ячейку и растворяется в её сиянии
       f.absorb += dt / 0.3;
       obj.position.y += dt * 0.8;
-      obj.scale.setScalar(Math.max(0.001, 1 - f.absorb));
+      obj.scale.setScalar(Math.max(0.001, 1 - f.absorb) * lanternScale());
       if (f.absorb >= 1) { scene.remove(obj); flights.splice(i, 1); updateUI(); }
       continue;
     }
@@ -379,18 +383,18 @@ function updateFlights(dt, time) {
       const e = u * u * (3 - 2 * u);
       x = a.x + (b.x - a.x) * e;
       y = a.y + (b.y - a.y) * e;
-      obj.scale.setScalar(Math.min(1, 0.2 + u * 1.6));
+      obj.scale.setScalar(Math.min(1, 0.2 + u * 1.6) * lanternScale());
     } else {
       // отскок от штырька: сначала вбок, потом вверх (как будто фонарик всплывает)
-      x = a.x + (b.x - a.x) * (1 - (1 - u) ** 3);
+      x = a.x + (b.x - a.x) * (1 - (1 - u) ** 4); // быстрее уходит вбок — крупный фонарик не задевает штырёк
       y = a.y + (b.y - a.y) * u * u - 0.07 * Math.sin(Math.PI * Math.min(1, u * 2)) * (1 - u);
     }
     const vx = (x - obj.position.x) / Math.max(dt, 1e-3);
-    obj.position.set(x, y, 0.15);
+    obj.position.set(x, y, lanternZ());
     obj.rotation.z = THREE.MathUtils.lerp(obj.rotation.z, THREE.MathUtils.clamp(-vx * 0.06, -0.35, 0.35), Math.min(1, dt * 10));
     obj.rotation.y += dt * f.spin;
     const g = obj.userData.glow;
-    g.scale.setScalar(LANTERN_R * (5.5 + Math.sin(time * 9 + i) * 0.4));
+    g.scale.setScalar(LANTERN_R * (5 + Math.sin(time * 9 + i) * 0.35));
   }
 }
 
