@@ -373,11 +373,12 @@ export function goldBarGeometry() {
 
 // ---------------- Неоновая арка-бонус ----------------
 // Зелёная: +0.2 … +5, золотая: x2 … x5. Грузовик проезжает сквозь неё.
-const gateGeo = new THREE.TorusGeometry(3.0, 0.2, 10, 40);
-const gateDisc = new THREE.CircleGeometry(2.85, 40);
+const gateGeo = new THREE.TorusGeometry(1.7, 0.24, 8, 48);
+const gateInner = new THREE.TorusGeometry(1.15, 0.1, 6, 40);
+const gateDisc = new THREE.CircleGeometry(1.75, 40);
 const gateMats = {
-  add: { ring: new THREE.MeshBasicMaterial({ color: 0x3dffa0, toneMapped: false }), disc: new THREE.MeshBasicMaterial({ color: 0x3dffa0, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }) },
-  mul: { ring: new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false }), disc: new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }) },
+  add: { ring: new THREE.MeshBasicMaterial({ color: 0x3dffa0, toneMapped: false }), disc: new THREE.MeshBasicMaterial({ color: 0x3dffa0, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }) },
+  mul: { ring: new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false }), disc: new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }) },
 };
 const labelCache = new Map();
 function gateLabel(text, color) {
@@ -387,22 +388,24 @@ function gateLabel(text, color) {
   return new THREE.SpriteMaterial({ map: labelCache.get(key), transparent: true, depthWrite: false, toneMapped: false });
 }
 export function createGate(kind, value) {
+  // светящееся кольцо, лежащее на асфальте посреди полосы
   const g = new THREE.Group();
   const m = gateMats[kind];
+  const flat = new THREE.Group();
+  flat.rotation.x = -Math.PI / 2;
+  flat.position.y = 0.06;
   const ring = new THREE.Mesh(gateGeo, m.ring);
-  ring.rotation.y = Math.PI / 2;
-  ring.position.y = 3.1;
+  ring.scale.z = 0.35;
+  const inner = new THREE.Mesh(gateInner, m.ring);
+  inner.scale.z = 0.35;
   const disc = new THREE.Mesh(gateDisc, m.disc);
-  disc.rotation.y = Math.PI / 2;
-  disc.position.y = 3.1;
+  disc.position.z = -0.03;
+  flat.add(ring, inner, disc);
   const text = kind === 'mul' ? `x${value}` : `+${value}`;
   const label = new THREE.Sprite(gateLabel(text, kind === 'mul' ? '#ffd24a' : '#5dffb0'));
   label.scale.set(3.6, 1.8, 1);
-  label.position.y = 7.4;
-  // стойки-«проекторы» на асфальте
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.25, 10), MAT.dark);
-  base.position.y = 0.12;
-  g.add(ring, disc, label, base);
-  g.userData = { ring, disc, label, kind };
+  label.position.y = 2.2;
+  g.add(flat, label);
+  g.userData = { ring: flat, inner, disc, label, kind, labelY: 2.2 };
   return g;
 }

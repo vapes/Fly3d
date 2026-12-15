@@ -439,7 +439,7 @@ function applyEvent(e) {
     if (g) g.taken = true;
     setMult(e.mult);
     sfx.pickup(e.kind === 'mul');
-    burst(new THREE.Vector3(e.xm + 2, 3, g ? g.g.z : tp.z), e.kind === 'mul' ? 0xffc23a : 0x3dffa0, e.kind === 'mul' ? 40 : 22, { speed: 12, size: 0.3, life: 0.9, gravity: -4, vel: new THREE.Vector3(truckAt(t).v * 0.8, 0, 0) });
+    burst(new THREE.Vector3(e.xm + 2, 0.8, g ? g.g.z : tp.z), e.kind === 'mul' ? 0xffc23a : 0x3dffa0, e.kind === 'mul' ? 40 : 22, { speed: 12, size: 0.3, life: 0.9, gravity: -4, vel: new THREE.Vector3(truckAt(t).v * 0.8, 0, 0) });
     popText(e.kind === 'mul' ? `x${e.value}` : `+${e.value}`, e.kind === 'mul' ? 'gold' : 'green', new THREE.Vector3(tp.x + 2, 6, tp.z));
     return;
   }
@@ -627,23 +627,24 @@ function updateTraffic(dt, camX) {
     p.red.emissiveIntensity = blink ? 8 : 0.3;
     p.blue.emissiveIntensity = blink ? 0.3 : 8;
   }
-  // арки: проявляются по мере приближения (не раскрывают маршрут заранее)
+  // кольца: проявляются по мере приближения (не раскрывают маршрут заранее)
   for (const g of gates) {
     const { ring, disc, label } = g.obj.userData;
     if (!g.taken) {
       const ahead = g.g.x - tp.x;
       const appear = Math.min(1, Math.max(0, (150 - ahead) / 30));
-      // пропущенная арка (обманка) схлопывается, чтобы не закрывать камеру
-      const gone = Math.max(Math.min(1, Math.max(0, (2 - ahead) / 8)), Math.min(1, Math.max(0, (24 - g.obj.position.distanceTo(camera.position)) / 12)));
+      // пропущенное кольцо (обманка) гаснет
+      const gone = Math.min(1, Math.max(0, (2 - ahead) / 8));
       g.obj.visible = appear > 0 && gone < 1;
       g.obj.scale.setScalar((0.25 + 0.75 * appear) * (1 - gone));
-      ring.rotation.x += dt * 0.8;
-      label.position.y = 7.4 + Math.sin(elapsed * 2 + g.g.x) * 0.2;
+      const pulse = (elapsed * 1.6 + g.g.x * 0.07) % 1;
+      g.obj.userData.inner.scale.set(0.6 + pulse * 0.8, 0.6 + pulse * 0.8, 0.35);
+      label.position.y = 2.2 + Math.sin(elapsed * 2 + g.g.x) * 0.15;
     } else if (g.fade < 1) {
       g.fade = Math.min(1, g.fade + dt * 2.5);
       g.obj.scale.setScalar(1 + g.fade * 0.6);
       ring.visible = disc.visible = g.fade < 0.6;
-      label.position.y = 7.4 + g.fade * 3;
+      label.position.y = 2.2 + g.fade * 3;
       label.material.opacity = 1 - g.fade;
       if (g.fade >= 1) { g.obj.visible = false; label.material.opacity = 1; }
     }
