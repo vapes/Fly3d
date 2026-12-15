@@ -7,6 +7,7 @@
     "start": "npx --yes http-server -c-1 -p 8080 .",
     "sim": "node tools/rtp-sim.mjs",
     "dice:rtp": "node dice/tools/rtp.mjs",
-    "dice:physics": "node --import ./dice/tools/loader.mjs dice/tools/physics-check.mjs 300"
+    "dice:physics": "node --import ./dice/tools/loader.mjs dice/tools/physics-check.mjs 300",
+    "goldrun:check": "node goldrun/tools/check.mjs 3000"
   }
 }

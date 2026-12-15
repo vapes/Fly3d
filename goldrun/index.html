@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Золотой рейс — погоня на закате</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="fonts/oswald-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="vignette"></div>
+
+  <header id="top">
+    <div class="brand">
+      <div class="logo">ЗОЛОТОЙ<br>РЕЙС</div>
+      <div class="tag">погоня на закате</div>
+    </div>
+    <div class="right">
+      <div class="money" id="balance">$0.00</div>
+      <div class="stars" id="stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div>
+      <div class="top-btns">
+        <button id="reset" class="tiny" hidden>Пополнить</button>
+        <button id="rules" class="icon" title="Правила">?</button>
+        <button id="sound" class="icon" title="Звук">🔊</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="history"></div>
+
+  <div id="mult-box">
+    <div id="mult">x1.00</div>
+    <div class="pot"><span id="pot-label">в амбаре:</span> <span id="payout">$0.00</span></div>
+  </div>
+  <div id="phase"></div>
+
+  <div id="banner"><div class="band"><div id="banner-title"></div><div id="banner-sub"></div></div></div>
+  <div id="fade"></div>
+
+  <canvas id="minimap" width="180" height="180"></canvas>
+
+  <footer id="panel">
+    <div class="group">
+      <span class="lbl">Ставка</span>
+      <div class="bet">
+        <button id="bet-minus">−</button>
+        <span id="bet">$1.00</span>
+        <button id="bet-plus">+</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="lbl">Авто-амбар</span>
+      <button id="auto">выкл</button>
+    </div>
+    <button id="go"><span id="go-main">ПОГНАЛИ</span><span id="go-sub"></span></button>
+    <div id="seed"></div>
+  </footer>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Золотой рейс</h2>
+      <ol>
+        <li>Выберите ставку и нажмите <b>ПОГНАЛИ</b> (или пробел). Инкассатор с золотом срывается с хранилища, за ним — полицейский вертолёт.</li>
+        <li>Счётчик растёт с <b>x1.00</b>, пока грузовик уходит от погони: сначала по своей полосе, с <b>x1.6</b> — по встречке.</li>
+        <li>Нажмите <b>В АМБАР</b> — множитель фиксируется, грузовик сворачивает в ближайший амбар, и вертолёт его теряет. Выигрыш = ставка × множитель.</li>
+        <li>Не успели — грузовик врезается, золото рассыпается по асфальту, ставка проиграна.</li>
+        <li><b>Авто-амбар</b> сам свернёт, когда счётчик дойдёт до выбранного значения. Максимум — x1000.</li>
+      </ol>
+      <p>Момент аварии решается генератором случайных чисел в момент старта: на x2 доезжают 48.5% рейсов, на x10 — 9.7%. RTP — <b id="rtp">97%</b> при любой стратегии. Встречные машины пролетают впритирку постоянно, так что по дороге аварию заранее не угадать.</p>
+      <p class="note">Демо-игра на виртуальные доллары, баланс хранится в этом браузере. Все названия и бренды выдуманы.</p>
+      <button id="rules-close">Погнали</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

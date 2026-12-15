@@ -23,6 +23,8 @@ Workflow `.github/workflows/pages.yml` публикует игру при каж
 
 Вторая игра — кости «Три кости» (`dice/`): https://vapes.github.io/Fly3d/dice/
 
+Третья игра — «Золотой рейс» (`goldrun/`), crash-погоня инкассатора от вертолёта в духе GTA: https://vapes.github.io/Fly3d/goldrun/
+
 ## Правила
 
 - Счётчик начинается с **x1.00**.

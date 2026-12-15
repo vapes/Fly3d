@@ -24,6 +24,7 @@ jobs:
         run: |
           node tools/rtp-sim.mjs 20000
           node dice/tools/rtp.mjs 20000
+          node goldrun/tools/check.mjs 400
 
       - name: Build site folder
         run: |
@@ -31,6 +32,8 @@ jobs:
           cp -r index.html style.css favicon.svg src vendor _site/
           mkdir _site/dice
           cp -r dice/index.html dice/style.css dice/favicon.svg dice/src _site/dice/
+          mkdir _site/goldrun
+          cp -r goldrun/index.html goldrun/style.css goldrun/favicon.svg goldrun/src goldrun/fonts _site/goldrun/
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v6
