@@ -270,7 +270,12 @@ function popText(text, cls, pos) {
   el.className = 'pop ' + cls;
   el.textContent = text;
   el.style.left = `${(v.x * 0.5 + 0.5) * 100}%`;
-  el.style.top = `${(-v.y * 0.5 + 0.5) * 100}%`;
+  // надписи, появившиеся почти одновременно, не налезают друг на друга
+  const now = performance.now();
+  popText.recent = (popText.recent || []).filter((q) => now - q < 900);
+  const shift = popText.recent.length * 48;
+  popText.recent.push(now);
+  el.style.top = `calc(${(-v.y * 0.5 + 0.5) * 100}% - ${shift}px)`;
   $('popups').appendChild(el);
   setTimeout(() => el.remove(), 1400);
 }
@@ -634,7 +639,8 @@ function updateTraffic(dt, camX) {
       const ahead = g.g.x - tp.x;
       const appear = Math.min(1, Math.max(0, (150 - ahead) / 30));
       // пропущенное кольцо (обманка) гаснет
-      const gone = Math.min(1, Math.max(0, (2 - ahead) / 8));
+      const near = Math.min(1, Math.max(0, (16 - g.obj.position.distanceTo(camera.position)) / 8));
+      const gone = Math.max(near, Math.min(1, Math.max(0, (2 - ahead) / 8)));
       g.obj.visible = appear > 0 && gone < 1;
       g.obj.scale.setScalar((0.25 + 0.75 * appear) * (1 - gone));
       const pulse = (elapsed * 1.6 + g.g.x * 0.07) % 1;

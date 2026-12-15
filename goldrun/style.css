@@ -31,7 +31,8 @@ button:disabled { opacity: .45; cursor: default; }
 .icon { width: 34px; height: 34px; border-radius: 50%; background: #0008; border: 1px solid #ffffff33; font-size: 16px; font-weight: 700; }
 .tiny { background: var(--gold); color: #3a1600; border-radius: 6px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
 
-#history { position: fixed; top: 92px; left: 18px; display: flex; flex-direction: column; gap: 4px; z-index: 2; pointer-events: none; }
+#history { position: fixed; top: 92px; left: 18px; display: flex; flex-direction: column; gap: 4px; z-index: 2; pointer-events: none;
+  max-height: calc(100vh - 92px - 200px); overflow: hidden; }
 .hchip { font-size: 13px; font-weight: 700; padding: 1px 8px; border-radius: 4px; background: #0009; border-left: 3px solid #888; animation: hin .3s ease-out; }
 .hchip.low { border-color: #ff5f6d; color: #ffb3ba; }
 .hchip.mid { border-color: #ffc93b; color: #ffe39a; }
@@ -133,18 +134,18 @@ button:disabled { opacity: .45; cursor: default; }
   #lead span { display: none; }
   #mult { font-size: 48px; }
   .pot { font-size: 13px; }
-  #history { top: 64px; left: 10px; }
+  #history { top: 66px; left: 10px; flex-direction: row; max-width: 58vw; max-height: 20px; flex-wrap: wrap; }
   .hchip { font-size: 11px; padding: 0 6px; }
   #phase { font-size: 26px; top: 34%; }
   #banner-title { font-size: 50px; }
   #banner-sub { font-size: 16px; } #banner-sub b { font-size: 22px; }
-  #minimap { width: 96px; height: 96px; left: 10px; bottom: auto; top: 180px; }
-  #panel { left: 10px; right: 10px; bottom: 12px; justify-content: space-between; gap: 8px; }
+  #minimap { width: 84px; height: 84px; left: 10px; bottom: calc(150px + env(safe-area-inset-bottom)); }
+  #panel { left: 10px; right: 10px; bottom: 12px; justify-content: space-between; flex-wrap: wrap; gap: 8px 8px; }
   .bet { height: 44px; } .bet button { width: 32px; } .bet span { min-width: 62px; font-size: 16px; }
   .speeds { height: 44px; padding: 3px; gap: 2px; } .speeds button { width: 30px; font-size: 16px; }
   #lead .bar { width: 80px; }
   .pop { font-size: 26px; } .pop.gold { font-size: 32px; }
-  #go { flex: 1; min-width: 0; height: 64px; }
-  #go-main { font-size: 19px; white-space: nowrap; }
+  #go { flex: 1 1 100%; min-width: 0; height: 58px; flex-direction: row; gap: 12px; }
+  #go-main { font-size: 24px; white-space: nowrap; }
   #go-sub { white-space: nowrap; }
 }
