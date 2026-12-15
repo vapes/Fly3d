@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Фонари удачи 3D</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="top">
+    <div class="brand">ФОНАРИ <span>УДАЧИ</span><small>Lantern Fortune 3D</small></div>
+    <div class="balance-box">
+      <span class="lbl">Баланс</span>
+      <span id="balance">0,00</span>
+      <button id="reset" class="tiny" hidden>Пополнить</button>
+    </div>
+    <div class="top-btns">
+      <button id="rules" class="icon" title="Правила">?</button>
+      <button id="sound" class="icon" title="Звук">🔊</button>
+    </div>
+  </header>
+
+  <div id="history"></div>
+  <div id="popups"></div>
+  <div id="bigwin"><div class="t1">БОЛЬШАЯ УДАЧА!</div><div class="t2" id="bigwin-mult">x1000</div><div class="t3" id="bigwin-sum">+0,00</div></div>
+
+  <footer id="panel">
+    <div class="group">
+      <span class="lbl">Ставка</span>
+      <div class="bet">
+        <button id="bet-minus">−</button>
+        <span id="bet">1,00</span>
+        <button id="bet-plus">+</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="lbl">Риск</span>
+      <div class="seg" id="risk">
+        <button data-risk="low">Низкий</button>
+        <button data-risk="mid">Средний</button>
+        <button data-risk="high">Высокий</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="lbl">Ряды</span>
+      <div class="seg" id="rows">
+        <button data-rows="8">8</button>
+        <button data-rows="12">12</button>
+        <button data-rows="16">16</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="auto" title="Автозапуск">АВТО</button>
+      <button id="play">ЗАПУСТИТЬ</button>
+    </div>
+  </footer>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Фонари удачи — правила</h2>
+      <ol>
+        <li>Выберите ставку, уровень риска и число рядов, нажмите <b>ЗАПУСТИТЬ</b> (или пробел).</li>
+        <li>Из чаши сокровищ взлетает фонарик и поднимается сквозь золотые штырьки. На каждом штырьке он уходит влево или вправо — 50 на 50.</li>
+        <li>Наверху фонарик попадает в ячейку. Выигрыш = ставка × множитель ячейки.</li>
+        <li>Крайние ячейки — самые редкие и самые щедрые. Их охраняют фигурки удачи: <b>золотой слиток</b> (от x5), <b>кошка удачи</b> (от x20) и <b>трёхлапая золотая жаба</b> (от x100).</li>
+        <li>Высокий риск — больше разброс: центр почти ничего не платит, края — до <b>x1000</b>.</li>
+        <li>Можно запускать несколько фонариков подряд, <b>АВТО</b> запускает их сам.</li>
+      </ol>
+      <div id="rtp-list"></div>
+      <p class="note">Игра на виртуальные кредиты, без реальных денег. Баланс хранится в этом браузере.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
