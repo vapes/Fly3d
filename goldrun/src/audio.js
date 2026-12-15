@@ -142,6 +142,11 @@ export class Sfx {
   }
 
   lose() { [392, 330, 262, 196].forEach((f, i) => this.tone(f, 0.4, 'sawtooth', 0.06, f * 0.97, 0.3 + i * 0.16)); }
+  pickup(big) {
+    if (big) { [784, 988, 1318, 1568].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.12, null, i * 0.05)); this.coins(6); }
+    else { this.tone(880, 0.12, 'triangle', 0.1, 1320); this.coins(3); }
+  }
+
   star() { this.tone(880, 0.12, 'square', 0.05); this.tone(1320, 0.18, 'square', 0.04, null, 0.08); }
   click() { this.tone(600, 0.05, 'square', 0.05); }
 }

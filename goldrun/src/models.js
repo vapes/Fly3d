@@ -370,3 +370,39 @@ export function createBillboard(lines, color, bg = '#140a22') {
 export function goldBarGeometry() {
   return new THREE.BoxGeometry(0.5, 0.18, 0.24);
 }
+
+// ---------------- Неоновая арка-бонус ----------------
+// Зелёная: +0.2 … +5, золотая: x2 … x5. Грузовик проезжает сквозь неё.
+const gateGeo = new THREE.TorusGeometry(3.0, 0.2, 10, 40);
+const gateDisc = new THREE.CircleGeometry(2.85, 40);
+const gateMats = {
+  add: { ring: new THREE.MeshBasicMaterial({ color: 0x3dffa0, toneMapped: false }), disc: new THREE.MeshBasicMaterial({ color: 0x3dffa0, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }) },
+  mul: { ring: new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false }), disc: new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }) },
+};
+const labelCache = new Map();
+function gateLabel(text, color) {
+  const key = text + color;
+  if (!labelCache.has(key)) labelCache.set(key, textTexture([text], { w: 256, h: 128, color, glowColor: color, font: '700 96px Oswald, Arial' }));
+  // материал свой у каждой арки (прозрачность анимируется), текстура общая
+  return new THREE.SpriteMaterial({ map: labelCache.get(key), transparent: true, depthWrite: false, toneMapped: false });
+}
+export function createGate(kind, value) {
+  const g = new THREE.Group();
+  const m = gateMats[kind];
+  const ring = new THREE.Mesh(gateGeo, m.ring);
+  ring.rotation.y = Math.PI / 2;
+  ring.position.y = 3.1;
+  const disc = new THREE.Mesh(gateDisc, m.disc);
+  disc.rotation.y = Math.PI / 2;
+  disc.position.y = 3.1;
+  const text = kind === 'mul' ? `x${value}` : `+${value}`;
+  const label = new THREE.Sprite(gateLabel(text, kind === 'mul' ? '#ffd24a' : '#5dffb0'));
+  label.scale.set(3.6, 1.8, 1);
+  label.position.y = 7.4;
+  // стойки-«проекторы» на асфальте
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 0.25, 10), MAT.dark);
+  base.position.y = 0.12;
+  g.add(ring, disc, label, base);
+  g.userData = { ring, disc, label, kind };
+  return g;
+}
