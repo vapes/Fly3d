@@ -169,7 +169,9 @@ export function createWorld(scene, { low = false } = {}) {
   const SX = low ? 46 : 70, SY = low ? 18 : 28, W = 160;
   const chunks = [];
   // стена идёт наискосок: слева близко, справа уходит в синеву; рёбра вытянуты по вертикали
-  const wallZ = (x, y) => WALL_Z - (x + 10) * 0.32 + (fbm(x * 0.08, y * 0.03) - 0.5) * 11 + (fbm(x * 0.25 + 40, y * 0.12) - 0.5) * 3;
+  // у поверхности стена развёрнута сильнее (уходит вглубь кадра), к ~150 м выравнивается
+  const wallTurn = (y) => 0.32 + 1.35 * (1 - THREE.MathUtils.smoothstep(-y / S, 30, 190));
+  const wallZ = (x, y) => WALL_Z - (x + 10) * wallTurn(y) + (fbm(x * 0.08, y * 0.03) - 0.5) * 11 + (fbm(x * 0.25 + 40, y * 0.12) - 0.5) * 3;
   const rockCol = (y, n) => {
     const d = -y / S;
     const c = new THREE.Color();
