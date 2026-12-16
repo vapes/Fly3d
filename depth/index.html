@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Глубина — жёлтая подлодка</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="fonts/oswald-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="vignette"></div>
+
+  <header id="top">
+    <div class="brand">
+      <div class="logo">ГЛУБИНА</div>
+      <div class="tag">жёлтая подлодка</div>
+    </div>
+    <div class="right">
+      <div class="money" id="balance">$0.00</div>
+      <div class="top-btns">
+        <button id="reset" class="tiny" hidden>Пополнить</button>
+        <button id="rules" class="icon" title="Правила">?</button>
+        <button id="sound" class="icon" title="Звук">🔊</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="history"></div>
+
+  <div id="mult-box">
+    <div id="mult">x1.00</div>
+    <div class="pot">выплата: <span id="payout">$0.00</span></div>
+    <div id="depth-line"><span id="depth">0 м</span> · <span id="press">1 атм</span></div>
+  </div>
+
+  <div id="gauge">
+    <div class="scale" id="gauge-scale"></div>
+    <div id="gauge-mark"><span id="gauge-val">0 м</span></div>
+  </div>
+  <div id="zone"></div>
+
+  <canvas id="sonar" width="200" height="200"></canvas>
+
+  <div id="phase"></div>
+  <div id="banner"><div class="band"><div id="banner-title"></div><div id="banner-sub"></div></div></div>
+  <div id="flash"></div>
+  <div id="fade"></div>
+  <svg id="crack" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+    <g fill="none" stroke="#e8f6ff" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke-width="3" d="M520 470 L610 380 L660 395 L760 250 L830 230 L990 60" />
+      <path stroke-width="2.4" d="M520 470 L640 520 L700 600 L820 640 L1000 760" />
+      <path stroke-width="2.8" d="M520 470 L470 600 L500 690 L430 820 L450 1000" />
+      <path stroke-width="2.4" d="M520 470 L380 430 L300 470 L180 380 L0 420" />
+      <path stroke-width="2.2" d="M520 470 L480 330 L520 230 L440 90 L470 0" />
+      <path stroke-width="1.6" d="M610 380 L590 300 M700 600 L760 700 M470 600 L360 640 M300 470 L250 560 M520 230 L600 160 M760 250 L700 170 M820 640 L860 560 M180 380 L120 300" />
+      <path stroke-width="1.2" d="M555 435 L585 460 L560 495 L515 505 L480 485 L470 450 L490 420 L530 415 Z" />
+    </g>
+  </svg>
+
+  <footer id="panel">
+    <div class="group">
+      <span class="lbl">Ставка</span>
+      <div class="bet">
+        <button id="bet-minus">−</button>
+        <span id="bet">$1.00</span>
+        <button id="bet-plus">+</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="lbl">Авто-всплытие</span>
+      <button id="auto">выкл</button>
+    </div>
+    <button id="go"><span id="go-main">ПОГРУЖЕНИЕ</span><span id="go-sub"></span></button>
+    <div id="seed"></div>
+  </footer>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Глубина</h2>
+      <ol>
+        <li>Выберите ставку и нажмите <b>ПОГРУЖЕНИЕ</b> (или пробел). Жёлтая подлодка уходит в бездну.</li>
+        <li>Чем глубже, тем выше множитель: <b>x2</b> примерно на 290 м, <b>x10</b> — на 970 м, <b>x100</b> — на 1 900 м.</li>
+        <li>Нажмите <b>ВСПЛЫТЬ</b> в любой момент — подлодка сбросит балласт и поднимется, выигрыш = ставка × множитель.</li>
+        <li>На какой-то глубине давление раздавит корпус — если вы не успели всплыть, ставка сгорает.</li>
+        <li><b>Авто-всплытие</b> поднимает подлодку само, как только множитель дойдёт до выбранного значения.</li>
+        <li>Потолок — x1000: там подлодка всплывает сама.</li>
+      </ol>
+      <p class="note">Глубина, на которой лопнет корпус, задаётся при старте: вероятность дожить до множителя m равна 97% / m, поэтому при любой стратегии RTP = <b>97%</b>; ≈4% рейсов лопаются сразу на x1.00. Скрип корпуса и звуки по дороге ничего не подсказывают. Демо-игра на виртуальные доллары, баланс хранится в этом браузере.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

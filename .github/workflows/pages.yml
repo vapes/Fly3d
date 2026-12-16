@@ -25,6 +25,7 @@ jobs:
           node tools/rtp-sim.mjs 20000
           node dice/tools/rtp.mjs 20000
           node goldrun/tools/check.mjs 300
+          node depth/tools/check.mjs 300000
 
       - name: Build site folder
         run: |
@@ -34,6 +35,8 @@ jobs:
           cp -r dice/index.html dice/style.css dice/favicon.svg dice/src _site/dice/
           mkdir _site/goldrun
           cp -r goldrun/index.html goldrun/style.css goldrun/favicon.svg goldrun/src goldrun/fonts _site/goldrun/
+          mkdir _site/depth
+          cp -r depth/index.html depth/style.css depth/favicon.svg depth/src depth/fonts _site/depth/
           touch _site/.nojekyll
           node tools/stamp.mjs _site "$GITHUB_SHA"
 
