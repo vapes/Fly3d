@@ -337,6 +337,7 @@ export function createWorld(scene, { low = false } = {}) {
 
   return {
     S,
+    wallZ,
     // новый «мир» на рейс: другой набор обитателей
     reseed(seed) {
       salt = (seed % 100000) + 1;

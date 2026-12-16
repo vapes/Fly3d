@@ -27,11 +27,11 @@ export function createSub() {
     [0.001, -3.35], [0.32, -3.3], [0.62, -3.0], [0.86, -2.55], [1.02, -1.9], [1.1, -1.1],
     [1.1, 0.8], [1.07, 1.5], [1.0, 2.0], [0.94, 2.2],
   ].map(([r, h]) => new THREE.Vector2(r, h));
-  const hullGeo = new THREE.LatheGeometry(prof, 40);
+  // профиль сглажен и густо разбит по длине — чтобы корпус мог сминаться гармошкой
+  const hullGeo = new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(72), 56);
   hullGeo.rotateZ(-Math.PI / 2);
   hullGeo.computeVertexNormals();
   const hull = new THREE.Mesh(hullGeo, MAT.hull);
-  hull.userData.base = hullGeo.attributes.position.array.slice();
   body.add(hull);
 
   // чёрная полоса и кольца-шпангоуты
@@ -226,28 +226,77 @@ export function createSub() {
   return { root, body, hull, prop, thrusters, ballast, lamps, portholes, beacon, dome, consoleM };
 }
 
-// Вмятины на корпусе: amount 0..1, dents — список направлений {dir, power}
-export function dentHull(hull, amount, dents) {
-  const pos = hull.geometry.attributes.position;
-  const base = hull.userData.base;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.set(base[i * 3], base[i * 3 + 1], base[i * 3 + 2]);
-    const r = Math.hypot(v.y, v.z);
-    let push = 0;
-    if (r > 0.05) {
-      const ny = v.y / r, nz = v.z / r;
-      for (const d of dents) {
-        const ang = ny * d.y + nz * d.z;
-        const dx = (v.x - d.x) / d.w;
-        if (ang > 0.4) push += d.p * ((ang - 0.4) / 0.6) * Math.exp(-dx * dx);
-      }
+// ---------- Сминание «как пивная банка» ----------
+// Все детали подлодки деформируются одной функцией в координатах корпуса (ось — x):
+// корпус укорачивается гармошкой, стенки проваливаются ромбами (как у смятой банки),
+// середина пережимается, корпус гнётся и закручивается.
+const X0 = -0.5, HALF = 3.4;
+function crushPoint(v, a, c) {
+  const r = Math.hypot(v.y, v.z);
+  let th = Math.atan2(v.z, v.y);
+  const u = (v.x + HALF) / (HALF * 2);                   // 0 — корма, 1 — нос
+  const fold = Math.sin(u * Math.PI * c.folds + c.ph);    // складки гармошки
+  const diamond = 0.5 + 0.5 * Math.cos(c.lobes * th + u * Math.PI * c.folds + c.ph2); // ромбы
+  const pinch = Math.exp(-(((v.x - c.px) / 1.5) ** 2));
+  const inward = a * (0.1 + 0.34 * diamond * (0.55 + 0.45 * fold) + 0.26 * pinch);
+  const k = Math.max(0.18, 1 - inward);
+  th += a * c.twist * (v.x - X0) / HALF;
+  const rr = r * k;
+  let x = X0 + (v.x - X0) * (1 - c.squash * a) + a * 0.1 * fold * Math.min(1, r);
+  let y = rr * Math.cos(th);
+  const z = rr * Math.sin(th);
+  // изгиб: нос и корма загибаются
+  const e = (v.x - X0) / HALF;
+  y += a * c.bend * (e * e - 0.4);
+  x += a * c.shear * y * 0.15;
+  v.set(x, y, z);
+}
+export function prepareCrush(sub) {
+  sub.body.updateMatrixWorld(true);
+  const inv = sub.body.matrixWorld.clone().invert();
+  const list = [];
+  sub.body.traverse((o) => {
+    if (!o.isMesh || o.userData.noCrush) return;
+    if (!o.userData.crushBase) {
+      o.geometry = o.geometry.clone();
+      o.userData.crushBase = {
+        pos: o.geometry.attributes.position.array.slice(),
+        nor: o.geometry.attributes.normal ? o.geometry.attributes.normal.array.slice() : null,
+      };
     }
-    const k = Math.max(0.25, 1 - amount * push);
-    pos.setXYZ(i, v.x * (1 - amount * 0.04), v.y * k, v.z * k);
+    const M = inv.clone().multiply(o.matrixWorld);
+    list.push({ o, M, Minv: M.clone().invert() });
+  });
+  const R = Math.random;
+  sub.crush = {
+    list,
+    c: { folds: 7 + Math.floor(R() * 3), lobes: 3 + Math.floor(R() * 2), ph: R() * 6, ph2: R() * 6, px: -1 + R() * 1.6, twist: (R() - 0.5) * 0.7, bend: (R() < 0.5 ? -1 : 1) * (0.25 + R() * 0.25), squash: 0.22 + R() * 0.08, shear: (R() - 0.5) * 2 },
+  };
+}
+export function crushSub(sub, a) {
+  const { list, c } = sub.crush;
+  const v = new THREE.Vector3();
+  for (const { o, M, Minv } of list) {
+    const pos = o.geometry.attributes.position;
+    const base = o.userData.crushBase.pos;
+    for (let i = 0; i < pos.count; i++) {
+      v.set(base[i * 3], base[i * 3 + 1], base[i * 3 + 2]).applyMatrix4(M);
+      crushPoint(v, a, c);
+      v.applyMatrix4(Minv);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    pos.needsUpdate = true;
+    o.geometry.computeVertexNormals();
   }
-  pos.needsUpdate = true;
-  hull.geometry.computeVertexNormals();
+}
+export function uncrushSub(sub) {
+  sub.body.traverse((o) => {
+    const b = o.userData?.crushBase;
+    if (!b) return;
+    o.geometry.attributes.position.array.set(b.pos);
+    o.geometry.attributes.position.needsUpdate = true;
+    if (b.nor) { o.geometry.attributes.normal.array.set(b.nor); o.geometry.attributes.normal.needsUpdate = true; }
+  });
 }
 
 // ---------- Текст на канвасе ----------

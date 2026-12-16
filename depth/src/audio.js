@@ -140,6 +140,21 @@ export class Sfx {
     this.noise(2.5, 0.25, 600, 0.8, 0.2, 'bandpass', 120, true);
     this.bubbles(18);
   }
+  // хруст сминаемого металла, как у пивной банки, только огромной
+  crumple(n = 1) {
+    const ctx = this.ensure(); if (!ctx) return;
+    const hits = n === 1 ? 14 : 22;
+    for (let i = 0; i < hits; i++) {
+      const d = Math.random() * (n === 1 ? 0.18 : 0.35);
+      const f = 1200 + Math.random() * 4200;
+      this.noise(0.04 + Math.random() * 0.08, 0.35 + Math.random() * 0.3, f, 6 + Math.random() * 10, d, 'bandpass');
+    }
+    // металлический стон и удар
+    this.tone(n === 1 ? 210 : 160, 0.5, 'sawtooth', 0.12, n === 1 ? 90 : 60);
+    this.tone(n === 1 ? 95 : 55, 0.7, 'sine', 0.7, 30);
+    this.noise(0.5, 0.6, 500, 0.6, 0, 'lowpass', 120);
+  }
+
   splash() {
     this.noise(1.2, 0.45, 1800, 0.5, 0, 'bandpass', 600);
     this.noise(0.6, 0.25, 4000, 0.5, 0.05, 'highpass');

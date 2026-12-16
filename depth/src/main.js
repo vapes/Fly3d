@@ -7,7 +7,7 @@ import {
   crashPoint, multAt, multRaw, tauAt, depthAt, zoneAt, randomSeed,
   INTRO, MAX_MULT, BETS, AUTOS, ZONES,
 } from './game.js';
-import { createSub, dentHull, createBeamCone } from './models.js';
+import { createSub, prepareCrush, crushSub, uncrushSub, createBeamCone } from './models.js';
 import { createWorld, S } from './world.js';
 import { Sfx } from './audio.js';
 
@@ -105,6 +105,7 @@ const beams = sub.lamps.map((l) => {
   const b = createBeamCone(30, 7);
   b.position.copy(l.position);
   b.rotation.z = -0.38;
+  b.userData.noCrush = true;
   sub.body.add(b);
   return b;
 });
@@ -124,7 +125,7 @@ const ui = {
   go: $('go'), goMain: $('go-main'), goSub: $('go-sub'), seed: $('seed'), reset: $('reset'),
   mult: $('mult'), multBox: $('mult-box'), payout: $('payout'), depth: $('depth'), press: $('press'),
   history: $('history'), phase: $('phase'), zone: $('zone'), banner: $('banner'), bannerTitle: $('banner-title'), bannerSub: $('banner-sub'),
-  flash: $('flash'), crack: $('crack'), fade: $('fade'), gaugeScale: $('gauge-scale'), gaugeMark: $('gauge-mark'), gaugeVal: $('gauge-val'),
+  flash: $('flash'), fade: $('fade'), gaugeScale: $('gauge-scale'), gaugeMark: $('gauge-mark'), gaugeVal: $('gauge-val'),
   sonar: $('sonar'), rules: $('rules'), rulesModal: $('rules-modal'), rulesClose: $('rules-close'), sound: $('sound'),
 };
 const sfx = new Sfx();
@@ -247,7 +248,8 @@ function onGo() {
 
 // ================= Раунд =================
 function resetSub() {
-  dentHull(sub.hull, 0, []);
+  uncrushSub(sub);
+  for (const b of beams) b.visible = true;
   sub.root.rotation.set(0, 0, 0);
   for (let i = 0; i < sub.ballast.length; i++) {
     const b = sub.ballast[i];
@@ -300,7 +302,6 @@ function again() {
     snapCamera = true;
     ui.multBox.className = '';
     canvas.classList.remove('crushed');
-    ui.crack.setAttribute('class', '');
     setMult(1);
     setDepth(0);
     startRound();
@@ -343,23 +344,44 @@ function finishRise() {
   renderUI();
 }
 
-const DENTS = () => Array.from({ length: 5 }, () => {
-  const a = Math.random() * Math.PI * 2;
-  return { y: Math.cos(a), z: Math.sin(a), x: -2.5 + Math.random() * 4.5, w: 0.9 + Math.random() * 0.8, p: 0.35 + Math.random() * 0.4 };
-});
+// пузыри вырываются из швов по всей длине корпуса, а не облаком из центра
+function leak(n) {
+  const q = sub.root.getWorldQuaternion(new THREE.Quaternion());
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const local = new THREE.Vector3(-2.8 + Math.random() * 5, Math.cos(a) * 0.9, Math.sin(a) * 0.9);
+    const w = local.applyQuaternion(q).add(pivot.position);
+    const out = new THREE.Vector3(0, Math.cos(a), Math.sin(a)).applyQuaternion(q).multiplyScalar(2 + Math.random() * 3);
+    burst(w, BUBBLE, 1, { speed: 0.5, size: 0.12 + Math.random() * 0.12, life: 1.8, spread: 0.1, buoy: 7, vel: out });
+  }
+}
+function crunch(n) {
+  const p = pivot.position;
+  sfx.crumple(n);
+  ui.flash.classList.remove('on'); void ui.flash.offsetWidth; ui.flash.classList.add('on');
+  if (n === 1) {
+    shake = 1.0;
+    sub.dome.visible = false;
+    for (const b of beams) b.visible = false;
+    burst(p.clone().add(new THREE.Vector3(2.3, -0.2, 0)), 0xffffff, 30, { speed: 7, size: 0.09, life: 1, buoy: -3, spread: 0.8 });
+    leak(40);
+  } else {
+    sfx.implode();
+    shake = 1.5;
+    leak(60);
+    burst(p.clone(), 0xffd36a, 24, { speed: 6, size: 0.08, life: 0.7, buoy: -4, spread: 2 });
+  }
+}
 function startCrush() {
   state = 'crush';
-  crush = { t: 0, dents: DENTS(), banner: false, d0: depthM };
+  crush = { t: 0, banner: false, d0: depthM, stage: 0 };
+  prepareCrush(sub);
   setMult(C);
   ui.multBox.className = 'crushed';
-  sfx.implode();
-  ui.flash.classList.remove('on'); void ui.flash.offsetWidth; ui.flash.classList.add('on');
-  ui.crack.setAttribute('class', 'on');
-  shake = 1.6;
-  sub.dome.visible = false;
-  const p = pivot.position;
-  burst(p.clone().add(new THREE.Vector3(2.4, 0, 0)), 0xffffff, 50, { speed: 9, size: 0.12, life: 1.2, buoy: -2, spread: 1 });
-  burst(p.clone(), BUBBLE, 220, { speed: 10, size: 0.35, life: 2.4, spread: 3, buoy: 9 });
+  flashPhase('КОРПУС НЕ ДЕРЖИТ!', 'bad', 1000);
+  sfx.creak(1);
+  sfx.creak(1);
+  shake = 0.5;
   pushHistory(C, false);
   renderUI();
 }
@@ -367,18 +389,27 @@ function startCrush() {
 // ================= Камера =================
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let snapCamera = true, shake = 0;
+let orbitA = -0.41;
 function updateCamera(dt, t) {
   const p = pivot.position;
-  const off = portrait ? new THREE.Vector3(-3.2, 3.4, 19) : new THREE.Vector3(-5.5, 2.6, 12.5);
-  const look = new THREE.Vector3(portrait ? -0.4 : 1.4, -1.0, -1);
-  if (state === 'rise') { off.y -= 2.2; off.z += 2; look.y += 1.6; }
-  if (state === 'crush' || (state === 'result' && !won)) { off.multiplyScalar(0.85); look.y -= 0.5; }
-  off.x += Math.sin(t * 0.21) * 1.2;
-  off.y += Math.sin(t * 0.33) * 0.4;
-  const want = p.clone().add(off);
-  const wantLook = p.clone().add(look);
+  const lost = state === 'crush' || (state === 'result' && !won);
+  // во время погружения камера облетает подлодку по кругу
+  const spin = state === 'run' ? 0.17 : state === 'rise' ? 0.09 : lost ? 0.05 : 0.04;
+  orbitA += dt * spin;
+  if (lost) {
+    // при смятии камера уходит в боковой ракурс, чтобы было видно, как мнётся корпус
+    const target = -0.35 + Math.round((orbitA + 0.35) / (Math.PI * 2)) * Math.PI * 2;
+    orbitA += (target - orbitA) * Math.min(1, dt * 3);
+  }
+  let R = portrait ? 18 : 12.5;
+  if (lost) R *= 0.75;
+  let h = lost ? 1.6 : 2.4 + 2.2 * Math.sin(orbitA * 0.8 + 1);
+  if (state === 'rise') h -= 2.8;
+  const want = new THREE.Vector3(p.x + Math.sin(orbitA) * R, p.y + h, p.z + Math.cos(orbitA) * R);
+  want.z = Math.max(want.z, world.wallZ(want.x, want.y) + 4); // не залезать в скалу
+  const wantLook = p.clone().add(new THREE.Vector3(-0.2, state === 'rise' ? 0.6 : -0.7, 0));
   if (snapCamera) { camPos.copy(want); camLook.copy(wantLook); snapCamera = false; }
-  const k = Math.min(1, dt * 2.5);
+  const k = Math.min(1, dt * 3);
   camPos.x += (want.x - camPos.x) * k;
   camPos.z += (want.z - camPos.z) * k;
   camPos.y += (want.y - camPos.y) * Math.min(1, dt * 6);
@@ -470,12 +501,17 @@ function frame() {
     if (k >= 1) finishRise();
   } else if (state === 'crush') {
     crush.t += dt;
-    const a = Math.min(1, crush.t / 0.28);
-    dentHull(sub.hull, a, crush.dents);
-    depthM += dt * 9 * Math.min(1, crush.t);
-    setLights(crush.t < 0.9 ? (Math.random() < 0.5 ? 0.15 : 0.8) * (1 - crush.t / 0.9) : 0);
-    if (crush.t > 0.35) ui.crack.setAttribute('class', 'fade');
-    if (crush.t > 1.3 && !crush.banner) {
+    const ct = crush.t;
+    // смятие в три такта: стон металла → первый хлопок → банку дожимает
+    const eo = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+    const a = 0.06 * eo(ct / 0.45) + 0.5 * eo((ct - 0.45) / 0.12) + 0.44 * eo((ct - 0.9) / 0.28);
+    if (a !== crush.a && crush.a !== 1) { crushSub(sub, a); crush.a = a >= 0.999 ? 1 : a; }
+    if (ct >= 0.45 && crush.stage === 0) { crush.stage = 1; crunch(1); }
+    if (ct >= 0.9 && crush.stage === 1) { crush.stage = 2; crunch(2); }
+    depthM += dt * 7 * Math.min(1, Math.max(0, ct - 0.9));
+    setLights(ct < 0.45 ? (Math.random() < 0.3 ? 0.4 : 1) : ct < 1.3 ? (Math.random() < 0.5 ? 0.1 : 0.7) * (1 - (ct - 0.45) / 0.85) : 0);
+    if (ct > 0.9 && Math.random() < dt * 30) leak(1);
+    if (ct > 2.1 && !crush.banner) {
       crush.banner = true;
       canvas.classList.add('crushed');
       sfx.lose();
@@ -534,6 +570,6 @@ renderUI();
 requestAnimationFrame(frame);
 
 window.__dp = {
-  get state() { return state; }, get s() { return s; }, get C() { return C; }, get depth() { return depthM; },
+  get state() { return state; }, get s() { return s; }, get crushT() { return crush?.t ?? 0; }, get C() { return C; }, get depth() { return depthM; },
   start: () => onGo(), cashout: () => cashout(false), setAuto(i) { store.autoIdx = i; renderUI(); }, renderer, scene, camera,
 };
