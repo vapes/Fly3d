@@ -270,13 +270,31 @@ export function createWorld(scene, { low = false } = {}) {
     });
   }
   // гигантский кальмар бродит рывками у своей точки
-  function addSquid(add, rnd, y) {
+  // escort — первый кальмар: когда подлодка до него доходит, он несколько секунд ныряет рядом с ней
+  function addSquid(add, rnd, y, escort = false) {
     const sq = createSquid(1.3 + rnd() * 0.6);
-    const cx = (rnd() < 0.5 ? -1 : 1) * (10 + rnd() * 4), cy = y + rnd() * 5, cz = -4 - rnd() * 3;
-    const st = { x: cx, y: cy, z: cz, hd: rnd() * 6.28, pitch: 0, last: null, cyc: rnd() };
+    const side = rnd() < 0.5 ? -1 : 1;
+    let cx = side * (10 + rnd() * 4), cy = y + rnd() * 5, cz = -4 - rnd() * 3;
+    const st = { x: cx, y: cy, z: cz, hd: rnd() * 6.28, pitch: 0, last: null, cyc: rnd(), chase: escort ? -1 : 99 };
     add(sq, cx, cy, cz, (t, o) => {
       const dt = st.last === null ? 0 : Math.min(0.1, t - st.last);
       st.last = t;
+      if (st.chase === -1 && subY !== null && subY < cy + 12) st.chase = 0;
+      if (st.chase >= 0 && st.chase < 9 && subY !== null && subY < st.y + 15) {
+        st.chase += dt;
+        const tx = side * 7.5, ty = subY + 1.5 + Math.sin(t * 0.8) * 1.2, tz = -2.5;
+        const k = Math.min(1, dt * (st.chase < 1.5 ? 1.5 : 2.6));
+        st.x += (tx - st.x) * k; st.y += (ty - st.y) * k; st.z += (tz - st.z) * k;
+        o.position.set(st.x, st.y, st.z);
+        // ныряет мантией вниз, щупальца тянутся вверх
+        o.rotation.y += (0 - o.rotation.y) * Math.min(1, dt * 2);
+        o.rotation.z += (-1.25 - o.rotation.z) * Math.min(1, dt * 2);
+        const c = (t * 0.7) % 1;
+        animateSquid(o, t, c < 0.2 ? Math.sin((c / 0.2) * Math.PI) : 0);
+        if (st.chase >= 9 || !(subY < st.y + 15)) { cx = st.x; cy = st.y; cz = st.z; st.pitch = o.rotation.z; st.hd = o.rotation.y; }
+        return;
+      }
+      if (st.chase >= 0 && st.chase < 99) { st.chase = 99; cx = st.x; cy = st.y; cz = st.z; st.pitch = 0; }
       const prev = st.cyc;
       st.cyc = (st.cyc + dt * 0.3) % 1;
       if (st.cyc < prev) {
@@ -323,7 +341,9 @@ export function createWorld(scene, { low = false } = {}) {
     }
     if (k === 0) addShark(add, rnd, -6, 30); // у поверхности подлодку всегда сторожит акула
     else if (d < 900 && rnd() < 0.4) addShark(add, rnd, y + 4, d);
-    if (d > 950 && rnd() < 0.32) addSquid(add, rnd, y);
+    // кальмары с ~600 м (x4): на «этаже» 580–630 м кальмар есть всегда и ныряет рядом с подлодкой
+    if (k === 5) addSquid(add, rnd, y, true);
+    else if (d > 600 && rnd() < 0.35) addSquid(add, rnd, y);
     if (d < 260) {
       if (rnd() < 0.75) { const s = makeSchool(rnd, d); add(s.obj, -6 + rnd() * 18, y + rnd() * 8, -7 + rnd() * 3, s.update); }
     } else if (d < 1000) {
@@ -378,6 +398,7 @@ export function createWorld(scene, { low = false } = {}) {
     slots.delete(k);
   }
   let wreckSlot = 5;
+  let subY = null; // высота подлодки в сцене (для кальмара-сопровождающего)
 
   const _v = new THREE.Vector3();
   let time = 0;
@@ -393,7 +414,8 @@ export function createWorld(scene, { low = false } = {}) {
       for (const k of [...slots.keys()]) clearSlot(k);
     },
     // depth — метры (для цвета и света), camY — положение камеры по вертикали
-    update(dt, depth, camera, { speed = 0 } = {}) {
+    update(dt, depth, camera, { speed = 0, sub = null } = {}) {
+      subY = sub;
       time += dt;
       envAt(depth, env);
       scene.background.copy(env.water);
