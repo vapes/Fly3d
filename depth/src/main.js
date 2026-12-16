@@ -102,14 +102,14 @@ const pivot = new THREE.Group();
 pivot.add(sub.root);
 scene.add(pivot);
 const beams = sub.lamps.map((l) => {
-  const b = createBeamCone(30, 7);
+  const b = createBeamCone(42, 9);
   b.position.copy(l.position);
   b.rotation.z = -0.38;
   b.userData.noCrush = true;
   sub.body.add(b);
   return b;
 });
-const spot = new THREE.SpotLight(0xfff1d6, 0, 70, 0.5, 0.6, 1.1);
+const spot = new THREE.SpotLight(0xfff1d6, 0, 95, 0.55, 0.5, 1.0);
 spot.position.set(2.0, -0.6, 0);
 spot.target.position.set(14, -6, 0);
 sub.body.add(spot, spot.target);
@@ -263,7 +263,7 @@ function resetSub() {
 }
 function setLights(k) {
   for (const l of sub.lamps) l.material.color.setScalar(k);
-  for (const p of sub.portholes) p.material.emissiveIntensity = 2.2 * k;
+  for (const p of sub.portholes) p.material.emissiveIntensity = 3.6 * k;
   sub.consoleM.color.setRGB(0.27 * k, k, 0.82 * k);
   lightK = k;
 }
@@ -547,8 +547,8 @@ function frame() {
 
   // свет подлодки: в темноте ярче
   const dark = Math.min(1, wd / 350);
-  spot.intensity = (60 + 520 * dark) * lightK;
-  for (const b of beams) b.material.uniforms.uOpacity.value = (0.05 + 0.2 * dark) * lightK;
+  spot.intensity = (40 + 1300 * dark * dark) * lightK; // на мелководье светит солнце, прожектор нужен в темноте
+  for (const b of beams) b.material.uniforms.uOpacity.value = (0.14 + 0.36 * dark) * lightK;
   fill.position.copy(pivot.position).lerp(camera.position, 0.55).add(new THREE.Vector3(0, 3, 0)); // подсветка всегда со стороны камеры
   fill.intensity = (4 + 22 * dark) * Math.max(0.15, lightK);
 

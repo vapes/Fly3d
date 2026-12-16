@@ -258,8 +258,8 @@ export function createWorld(scene, { low = false } = {}) {
   // акула кружит вокруг оси спуска на своей глубине
   function addShark(add, rnd, yc, d) {
     const blue = d > 220;
-    const sh = createShark({ tint: blue ? 0x355a86 : 0x56616b, scale: blue ? 1.1 + rnd() * 0.3 : 1.2 + rnd() * 0.5 });
-    const R = 7.5 + rnd() * 3, w = (rnd() < 0.5 ? 1 : -1) * (0.32 + rnd() * 0.12), a0 = rnd() * 6.28, cz = -1.5;
+    const sh = createShark({ tint: blue ? 0x355a86 : 0x56616b, scale: blue ? 1.1 + rnd() * 0.3 : 0.55 + rnd() * 0.2 }); // на мелководье — небольшие акулы
+    const R = (blue ? 7.5 : 6) + rnd() * 3, w = (rnd() < 0.5 ? 1 : -1) * (0.32 + rnd() * 0.12), a0 = rnd() * 6.28, cz = -1.5;
     add(sh, 0, yc, 0, (t, o) => {
       const a = a0 + t * w;
       o.position.set(Math.cos(a) * R, yc + Math.sin(a * 0.8) * 1.2, cz + Math.sin(a) * R);

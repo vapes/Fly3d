@@ -8,7 +8,7 @@ export const MAT = {
   black: new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.6, metalness: 0.3 }),
   steel: new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.35, metalness: 0.85 }),
   brass: new THREE.MeshStandardMaterial({ color: 0xc8963e, roughness: 0.3, metalness: 0.9 }),
-  porthole: new THREE.MeshStandardMaterial({ color: 0x331a00, emissive: 0xffb35a, emissiveIntensity: 2.2, roughness: 0.1 }),
+  porthole: new THREE.MeshStandardMaterial({ color: 0x331a00, emissive: 0xffb35a, emissiveIntensity: 3.6, roughness: 0.1 }),
   lamp: new THREE.MeshBasicMaterial({ color: 0xfff4d6, toneMapped: false }),
   red: new THREE.MeshBasicMaterial({ color: 0xff3030, toneMapped: false }),
   dome: new THREE.MeshPhysicalMaterial({ color: 0x9fdcff, roughness: 0.05, metalness: 0, transmission: 0, transparent: true, opacity: 0.35, emissive: 0x1d4a66, emissiveIntensity: 0.6, depthWrite: false }),
