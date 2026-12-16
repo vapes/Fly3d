@@ -549,7 +549,7 @@ function frame() {
   const dark = Math.min(1, wd / 350);
   spot.intensity = (60 + 520 * dark) * lightK;
   for (const b of beams) b.material.uniforms.uOpacity.value = (0.05 + 0.2 * dark) * lightK;
-  fill.position.copy(pivot.position).add(new THREE.Vector3(-3, 4, 7));
+  fill.position.copy(pivot.position).lerp(camera.position, 0.55).add(new THREE.Vector3(0, 3, 0)); // подсветка всегда со стороны камеры
   fill.intensity = (4 + 22 * dark) * Math.max(0.15, lightK);
 
   setDepth(depthM);
@@ -563,7 +563,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-world.reseed(randomSeed());
+world.reseed(QS.get('world') ? Number(QS.get('world')) : randomSeed());
 setMult(1);
 setDepth(0);
 renderUI();

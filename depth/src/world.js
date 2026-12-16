@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   createJelly, animateJelly, createAngler, createSiphonophore, animateSiphonophore,
   createWreck, createWhaleBones, createVent, createCoral, rockGeometry, fishGeometry,
+  createShark, animateShark, createSquid, animateSquid,
 } from './models.js';
 
 export const S = 0.2;          // единиц сцены на метр глубины
@@ -254,6 +255,50 @@ export function createWorld(scene, { low = false } = {}) {
     }
     return g;
   }
+  // акула кружит вокруг оси спуска на своей глубине
+  function addShark(add, rnd, yc, d) {
+    const blue = d > 220;
+    const sh = createShark({ tint: blue ? 0x355a86 : 0x56616b, scale: blue ? 1.1 + rnd() * 0.3 : 1.2 + rnd() * 0.5 });
+    const R = 7.5 + rnd() * 3, w = (rnd() < 0.5 ? 1 : -1) * (0.32 + rnd() * 0.12), a0 = rnd() * 6.28, cz = -1.5;
+    add(sh, 0, yc, 0, (t, o) => {
+      const a = a0 + t * w;
+      o.position.set(Math.cos(a) * R, yc + Math.sin(a * 0.8) * 1.2, cz + Math.sin(a) * R);
+      // направление движения — касательная к кругу
+      const dx = -Math.sin(a) * w, dz = Math.cos(a) * w;
+      o.rotation.set(0, Math.atan2(-dz, dx), Math.cos(a * 0.8) * 0.12);
+      animateShark(o, t, 1);
+    });
+  }
+  // гигантский кальмар бродит рывками у своей точки
+  function addSquid(add, rnd, y) {
+    const sq = createSquid(1.3 + rnd() * 0.6);
+    const cx = (rnd() < 0.5 ? -1 : 1) * (10 + rnd() * 4), cy = y + rnd() * 5, cz = -4 - rnd() * 3;
+    const st = { x: cx, y: cy, z: cz, hd: rnd() * 6.28, pitch: 0, last: null, cyc: rnd() };
+    add(sq, cx, cy, cz, (t, o) => {
+      const dt = st.last === null ? 0 : Math.min(0.1, t - st.last);
+      st.last = t;
+      const prev = st.cyc;
+      st.cyc = (st.cyc + dt * 0.3) % 1;
+      if (st.cyc < prev) {
+        // новый рывок — в сторону случайной точки рядом с «домом»
+        const tx = cx + (Math.random() - 0.5) * 10, ty = cy + (Math.random() - 0.5) * 4, tz = cz + (Math.random() - 0.5) * 4;
+        st.hd = Math.atan2(-(tz - st.z), tx - st.x);
+        st.pitch = Math.atan2(ty - st.y, Math.hypot(tx - st.x, tz - st.z)) * 0.6;
+      }
+      const c = st.cyc;
+      const pulse = c < 0.18 ? Math.sin((c / 0.18) * Math.PI) : 0;
+      const v = c < 0.45 ? 4.5 * Math.pow(1 - c / 0.45, 2) : 0.15;
+      st.x += Math.cos(st.hd) * Math.cos(st.pitch) * v * dt;
+      st.z -= Math.sin(st.hd) * Math.cos(st.pitch) * v * dt;
+      st.y += Math.sin(st.pitch) * v * dt;
+      o.position.set(st.x, st.y, st.z);
+      const TAU = Math.PI * 2;
+      const diff = ((((st.hd - o.rotation.y + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+      o.rotation.y += diff * Math.min(1, dt * 2.5);
+      o.rotation.z += (st.pitch - o.rotation.z) * Math.min(1, dt * 2.5);
+      animateSquid(o, t, pulse);
+    });
+  }
   // что живёт на этаже k
   function fillSlot(k) {
     const rnd = (() => { let i = 0; return () => hash(k, salt, i++); })();
@@ -276,6 +321,9 @@ export function createWorld(scene, { low = false } = {}) {
         add(c, ledgeX, y + 0.6, wz + 3.5);
       }
     }
+    if (k === 0) addShark(add, rnd, -6, 30); // у поверхности подлодку всегда сторожит акула
+    else if (d < 900 && rnd() < 0.4) addShark(add, rnd, y + 4, d);
+    if (d > 950 && rnd() < 0.32) addSquid(add, rnd, y);
     if (d < 260) {
       if (rnd() < 0.75) { const s = makeSchool(rnd, d); add(s.obj, -6 + rnd() * 18, y + rnd() * 8, -7 + rnd() * 3, s.update); }
     } else if (d < 1000) {

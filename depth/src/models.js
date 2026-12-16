@@ -617,3 +617,171 @@ export function createCoral(seed = 1) {
   }
   return g;
 }
+
+// ---------- Акула ----------
+// Нос в +x. Три звена (голова, хвостовой стебель, хвост) машут вбок; окраска — тёмная спина, белое брюхо.
+const SHARK_DARK = new THREE.Color(0x46525e), SHARK_BELLY = new THREE.Color(0xe6eaee);
+function sharkLathe(prof, flat = 0.82) {
+  const geo = new THREE.LatheGeometry(new THREE.SplineCurve(prof.map(([r, h]) => new THREE.Vector2(r, h))).getPoints(24), 20);
+  geo.rotateZ(-Math.PI / 2);
+  const p = geo.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), z = p.getZ(i), r = Math.hypot(y, z) || 1;
+    p.setZ(i, z * flat);
+    const k = THREE.MathUtils.smoothstep(y / r, -0.45, 0.05);
+    c.copy(SHARK_BELLY).lerp(SHARK_DARK, k);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+function finGeo(pts) {
+  const sh = new THREE.Shape();
+  sh.moveTo(pts[0][0], pts[0][1]);
+  for (const [x, y] of pts.slice(1)) sh.lineTo(x, y);
+  return new THREE.ShapeGeometry(sh);
+}
+export function createShark({ tint = 0x46525e, scale = 1 } = {}) {
+  SHARK_DARK.setHex(tint);
+  const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
+  const finM = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.6, side: THREE.DoubleSide });
+  const g = new THREE.Group();
+  // голова и туловище
+  const front = new THREE.Mesh(sharkLathe([[0.42, -0.6], [0.55, 0.2], [0.52, 1.0], [0.38, 1.7], [0.2, 2.15], [0.001, 2.4]]), skin);
+  g.add(front);
+  const dorsal = new THREE.Mesh(finGeo([[0.55, 0], [-0.25, 0], [-0.35, 0.85]]), finM);
+  dorsal.position.set(0, 0.48, 0);
+  const pecL = new THREE.Mesh(finGeo([[0.35, 0], [-0.35, 0], [-0.6, -0.75]]), finM);
+  pecL.rotation.x = -1.1; pecL.position.set(0.8, -0.28, 0.35);
+  const pecR = pecL.clone(); pecR.rotation.x = Math.PI + 1.1; pecR.position.z = -0.35;
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0x050505 });
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), eyeM); eyeL.position.set(1.75, 0.1, 0.24);
+  const eyeR = eyeL.clone(); eyeR.position.z = -0.24;
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 4, 12, Math.PI * 0.9), eyeM);
+  mouth.rotation.set(Math.PI / 2, 0, Math.PI * 0.55); mouth.position.set(1.72, -0.22, 0);
+  g.add(dorsal, pecL, pecR, eyeL, eyeR, mouth);
+  for (const s of [1, -1]) for (let i = 0; i < 5; i++) {
+    const gill = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.26, 0.01), eyeM);
+    gill.position.set(1.25 - i * 0.1, -0.02, s * 0.38);
+    g.add(gill);
+  }
+  // хвостовой стебель
+  const rear = new THREE.Group();
+  rear.position.x = -0.6;
+  const stem = new THREE.Mesh(sharkLathe([[0.12, -1.45], [0.18, -1.2], [0.32, -0.6], [0.42, 0], [0.5, 0.4]]), skin);
+  const fin2 = new THREE.Mesh(finGeo([[0.15, 0], [-0.2, 0], [-0.25, 0.3]]), finM);
+  fin2.position.set(-0.75, 0.2, 0);
+  const anal = new THREE.Mesh(finGeo([[0.15, 0], [-0.2, 0], [-0.25, -0.25]]), finM);
+  anal.position.set(-0.8, -0.17, 0);
+  rear.add(stem, fin2, anal);
+  // хвост: верхняя лопасть больше нижней
+  const tail = new THREE.Group();
+  tail.position.x = -1.4;
+  const lobes = new THREE.Mesh(finGeo([[0.1, 0], [-0.55, 1.05], [-0.75, 1.0], [-0.25, 0.05], [-0.55, -0.6], [-0.4, -0.62], [0.05, -0.05]]), finM);
+  tail.add(lobes);
+  rear.add(tail);
+  g.add(rear);
+  g.scale.setScalar(scale);
+  g.userData = { rear, tail, ph: Math.random() * 6 };
+  return g;
+}
+export function animateShark(sh, t, speed = 1) {
+  const { rear, tail, ph } = sh.userData;
+  const w = t * 5.5 * speed + ph;
+  rear.rotation.y = Math.sin(w) * 0.22;
+  tail.rotation.y = Math.sin(w - 0.9) * 0.4;
+}
+
+// ---------- Гигантский кальмар ----------
+// Мантия смотрит в +x, щупальца тянутся в −x. Плывёт рывками: мантия сжимается — выстрел водой.
+export function createSquid(scale = 1) {
+  const g = new THREE.Group();
+  const skinM = new THREE.MeshStandardMaterial({ color: 0xa8382a, roughness: 0.5, metalness: 0.05, emissive: 0x5a140e, emissiveIntensity: 1 });
+  const mantleGeo = new THREE.LatheGeometry(new THREE.SplineCurve([[0.001, 3.2], [0.3, 2.9], [0.6, 2.0], [0.72, 1.0], [0.68, 0.2], [0.55, 0]].map(([r, h]) => new THREE.Vector2(r, h))).getPoints(24), 20);
+  mantleGeo.rotateZ(-Math.PI / 2);
+  const mantle = new THREE.Mesh(mantleGeo, skinM);
+  g.add(mantle);
+  // ромбовидный плавник на кончике мантии
+  const fin = new THREE.Mesh(finGeo([[3.3, 0], [2.3, 0.9], [1.9, 0], [2.3, -0.9]]), new THREE.MeshStandardMaterial({ color: 0x7a2a20, roughness: 0.6, side: THREE.DoubleSide, emissive: 0x1a0504 }));
+  fin.rotation.x = Math.PI / 2;
+  g.add(fin);
+  // голова и огромные глаза
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), skinM);
+  head.scale.set(1.1, 0.9, 1);
+  head.position.x = -0.35;
+  g.add(head);
+  const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xd8e6ea, roughness: 0.2, emissive: 0x3a5a66, emissiveIntensity: 0.6 });
+  const pupilM = new THREE.MeshBasicMaterial({ color: 0x020202 });
+  const glowM = new THREE.MeshBasicMaterial({ color: 0x5ff0ff, toneMapped: false });
+  for (const s of [1, -1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), eyeWhite);
+    eye.position.set(-0.3, 0.12, s * 0.45);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), pupilM);
+    pupil.position.set(-0.3, 0.12, s * 0.6);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 6, 20), glowM);
+    ring.position.set(-0.3, 0.12, s * 0.55);
+    g.add(eye, pupil, ring);
+  }
+  // светящиеся точки-фотофоры на мантии
+  const dotGeo = new THREE.SphereGeometry(0.05, 6, 4);
+  for (let i = 0; i < 14; i++) {
+    const a = Math.random() * Math.PI * 2, x = 0.3 + Math.random() * 2.2;
+    const r = 0.7 - Math.max(0, x - 1.5) * 0.25;
+    const d = new THREE.Mesh(dotGeo, glowM);
+    d.position.set(x, Math.cos(a) * r, Math.sin(a) * r);
+    mantle.add(d); // точки дышат вместе с мантией
+  }
+  // 8 рук и 2 длинных ловчих щупальца с булавами
+  const arms = [];
+  for (let i = 0; i < 10; i++) {
+    const long = i >= 8;
+    const L = long ? 6.5 : 2.8;
+    const geo = new THREE.CylinderGeometry(0.02, long ? 0.07 : 0.13, L, 6, long ? 26 : 14);
+    geo.translate(0, -L / 2, 0);
+    geo.rotateZ(-Math.PI / 2); // основание в 0, кончик в −x
+    if (long) {
+      // булава на конце
+      const p = geo.attributes.position;
+      for (let k = 0; k < p.count; k++) {
+        const u = -p.getX(k) / L;
+        const club = u > 0.82 ? 1 + 1.6 * Math.sin(((u - 0.82) / 0.18) * Math.PI) : 1;
+        p.setY(k, p.getY(k) * club); p.setZ(k, p.getZ(k) * club);
+      }
+    }
+    const arm = new THREE.Mesh(geo, skinM);
+    const a = (i / 8) * Math.PI * 2;
+    const r = long ? 0.15 : 0.32;
+    arm.position.set(-0.75, long ? (i === 8 ? 0.12 : -0.12) : Math.cos(a) * r, long ? 0 : Math.sin(a) * r);
+    arm.userData = { base: geo.attributes.position.array.slice(), L, a: long ? (i === 8 ? 0.3 : -0.3) : a, long, ph: Math.random() * 6 };
+    g.add(arm);
+    arms.push(arm);
+  }
+  g.scale.setScalar(scale);
+  g.userData = { mantle, arms };
+  return g;
+}
+// pulse 0..1 — фаза выстрела водой (1 — мантия сжата, руки собраны)
+export function animateSquid(sq, t, pulse) {
+  const { mantle, arms } = sq.userData;
+  mantle.scale.set(1, 1 - pulse * 0.16, 1 - pulse * 0.16);
+  for (const arm of arms) {
+    const { base, L, a, long, ph } = arm.userData;
+    const p = arm.geometry.attributes.position;
+    const spread = (long ? 0.25 : 0.9) * (1 - pulse * 0.8);
+    const cy = Math.cos(a), cz = Math.sin(a);
+    for (let k = 0; k < p.count; k++) {
+      const x = base[k * 3], u = -x / L;
+      const wave = Math.sin(t * (long ? 1.6 : 2.4) - u * 5 + ph) * u * u * (long ? 1.3 : 0.7);
+      const curl = Math.sin(t * 0.9 + ph) * u * u * u * (long ? 0.8 : 0.5);
+      p.setXYZ(k,
+        x * (1 - pulse * 0.05),
+        base[k * 3 + 1] + cy * spread * u + wave * cy + curl,
+        base[k * 3 + 2] + cz * spread * u + wave * cz * 0.6 - curl * cy);
+    }
+    p.needsUpdate = true;
+    arm.geometry.computeVertexNormals();
+  }
+}
