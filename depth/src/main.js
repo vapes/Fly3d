@@ -554,7 +554,7 @@ function frame() {
 
   setDepth(depthM);
   updateCamera(dt, elapsed);
-  world.update(dt, wd, camera, { speed: lastSpeed * S, sub: state === 'run' ? pivot.position.y : null });
+  world.update(dt, wd, camera, { speed: lastSpeed * S, sub: pivot.position.y, diving: state === 'run' });
   updateParticles(dt, elapsed);
   sfx.setLoops(motor, wd);
   if (!IS_MOBILE || !LOW) drawSonar(rdt);

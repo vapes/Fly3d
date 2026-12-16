@@ -5,7 +5,9 @@ import {
   createJelly, animateJelly, createAngler, createSiphonophore, animateSiphonophore,
   createWreck, createWhaleBones, createVent, createCoral, rockGeometry, fishGeometry,
   createShark, animateShark, createSquid, animateSquid,
+  createDolphin, createOrca, createSpermWhale, animateCetacean,
 } from './models.js';
+import { depthAt, INTRO, K } from './game.js';
 
 export const S = 0.2;          // единиц сцены на метр глубины
 export const WALL_Z = -17;     // скальная стена за подлодкой
@@ -339,8 +341,8 @@ export function createWorld(scene, { low = false } = {}) {
         add(c, ledgeX, y + 0.6, wz + 3.5);
       }
     }
-    if (k === 0) addShark(add, rnd, -6, 30); // у поверхности подлодку всегда сторожит акула
-    else if (d < 900 && rnd() < 0.4) addShark(add, rnd, y + 4, d);
+    // у поверхности подлодку сторожит акула-сопровождающая (см. escorts), здесь — только фоновые
+    if (k > 0 && d < 900 && rnd() < (d < 220 ? 0.2 : 0.4)) addShark(add, rnd, y + 4, d);
     // кальмары с ~600 м (x4): на «этаже» 580–630 м кальмар есть всегда и ныряет рядом с подлодкой
     if (k === 5) addSquid(add, rnd, y, true);
     else if (d > 600 && rnd() < 0.35) addSquid(add, rnd, y);
@@ -398,7 +400,94 @@ export function createWorld(scene, { low = false } = {}) {
     slots.delete(k);
   }
   let wreckSlot = 5;
-  let subY = null; // высота подлодки в сцене (для кальмара-сопровождающего)
+  let subY = null; // высота подлодки во время погружения (для кальмара-сопровождающего), иначе null
+
+  // ---------- сопровождающие: плывут рядом с подлодкой по спирали несколько секунд ----------
+  // акула — у поверхности и в начале спуска, дельфины — на x1.5, касатка — на x2, кашалот — на x3
+  const atMult = (m) => depthAt(INTRO + Math.log(m) / K) + 25; // мировая глубина (м) для множителя
+  const ESCORTS = [
+    { kind: 'dolphin', at: atMult(1.5) },
+    { kind: 'orca', at: atMult(2) },
+    { kind: 'whale', at: atMult(3) },
+  ];
+  const escorts = [];
+  let escortDone = new Set();
+  let shark = null;
+  function member(obj, o) {
+    obj.position.set(0, -1e4, 0);
+    scene.add(obj);
+    const m = {
+      obj, phase: 'come', t: 0, vel: new THREE.Vector3(0, -1, 0), prev: null,
+      R: 6, w: 0.5, a: 0, dy: -2, cz: -1, dur: 6, out: 6, maxP: 1, anim: 1, until: Infinity, ...o,
+    };
+    escorts.push(m);
+    return m;
+  }
+  function spawnEscort(kind, sy) {
+    const side = Math.random() < 0.5 ? 1 : -1, a0 = Math.random() * 6.28;
+    const spin = side * 1;
+    if (kind === 'dolphin') {
+      for (let i = 0; i < 3; i++) {
+        const m = member(createDolphin(0.95 + i * 0.08), {
+          kind, R: 4.6 + i * 1.3, w: spin * (0.62 - i * 0.06), a: a0 - i * 0.55, dy: -2 - i * 1.3, dur: 4.6 + i * 0.4, out: 8, maxP: 0.7, anim: 1.6,
+        });
+        m.obj.position.set(Math.cos(a0) * 20, sy - 16 - i * 2, Math.sin(a0) * 12);
+      }
+    } else if (kind === 'orca') {
+      const m = member(createOrca(1.6), { kind, R: 6.8, w: spin * 0.42, a: a0, dy: -4.5, cz: -1.5, dur: 5.5, out: 6, maxP: 0.55, anim: 1.1 });
+      m.obj.position.set(Math.cos(a0) * 22, sy - 20, Math.sin(a0) * 12);
+    } else if (kind === 'whale') {
+      const m = member(createSpermWhale(1.35), { kind, R: 8, w: spin * 0.16, a: a0, dy: -4.5, cz: -2.5, dur: 7, out: 3, maxP: 0.35, anim: 0.55 });
+      m.obj.position.set(Math.cos(a0) * 16, sy - 30, -6);
+    }
+  }
+  function disposeObj(obj) {
+    scene.remove(obj);
+    obj.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose?.(); } });
+  }
+  const _t = new THREE.Vector3(), _d = new THREE.Vector3();
+  function updateEscorts(dt, depth, sub, diving, camera) {
+    // акула у поверхности: кружит вокруг подлодки и уходит, когда та нырнула глубже ~175 м
+    if (shark && shark.phase !== 'go' && depth > 175) { shark.phase = 'go'; shark.t = 0; }
+    if (diving && sub !== null) {
+      for (const e of ESCORTS) if (!escortDone.has(e.kind) && depth >= e.at - 35) { escortDone.add(e.kind); spawnEscort(e.kind, sub); }
+    }
+    for (let i = escorts.length - 1; i >= 0; i--) {
+      const m = escorts[i], o = m.obj;
+      m.t += dt;
+      if (m.phase !== 'go' && (sub === null || (m.kind !== 'shark' && !diving) || m.t > m.dur)) { m.phase = 'go'; m.t = 0; }
+      if (m.phase === 'come' && m.t > 2) m.phase = 'stay';
+      if (m.phase === 'go') {
+        // уплывает от оси наружу, понемногу отставая
+        _d.set(o.position.x, 0, o.position.z - m.cz);
+        if (_d.lengthSq() < 0.01) _d.set(1, 0, 0);
+        _d.normalize().multiplyScalar(m.out);
+        m.vel.lerp(_t.set(_d.x, m.vel.y * 0.98, _d.z), Math.min(1, dt * 1.5));
+        o.position.addScaledVector(m.vel, dt);
+        if (m.t > 14 || o.position.distanceTo(camera.position) > 85) {
+          disposeObj(o);
+          escorts.splice(i, 1);
+          if (m === shark) shark = null;
+          continue;
+        }
+      } else {
+        m.a += m.w * dt;
+        const tx = Math.cos(m.a) * m.R, tz = m.cz + Math.sin(m.a) * m.R;
+        const ty = sub + m.dy + Math.sin(m.t * 0.9 + m.R) * 0.6;
+        const k = Math.min(1, dt * (m.phase === 'come' ? 1.3 : 2.6));
+        _t.set(tx, ty, tz).sub(o.position).multiplyScalar(k);
+        if (dt > 0) m.vel.lerp(_d.copy(_t).divideScalar(dt), Math.min(1, dt * 4));
+        o.position.add(_t);
+      }
+      // нос — по направлению движения
+      const hs = Math.hypot(m.vel.x, m.vel.z);
+      if (hs > 0.05) o.rotation.y = Math.atan2(-m.vel.z, m.vel.x);
+      const p = Math.atan2(m.vel.y, Math.max(hs, 0.001));
+      o.rotation.z += (THREE.MathUtils.clamp(p, -m.maxP, m.maxP) - o.rotation.z) * Math.min(1, dt * 3);
+      const sp = m.anim * (1 + Math.min(1, m.vel.length() / 10) * 0.6);
+      if (m.kind === 'shark') animateShark(o, time, sp); else animateCetacean(o, time, sp);
+    }
+  }
 
   const _v = new THREE.Vector3();
   let time = 0;
@@ -412,11 +501,19 @@ export function createWorld(scene, { low = false } = {}) {
       salt = (seed % 100000) + 1;
       wreckSlot = 3 + Math.floor(hash(salt, 99) * 5);
       for (const k of [...slots.keys()]) clearSlot(k);
+      for (const m of escorts) disposeObj(m.obj);
+      escorts.length = 0;
+      escortDone = new Set();
+      shark = member(createShark({ tint: 0x4a5560, scale: 0.7 }), {
+        kind: 'shark', phase: 'stay', R: 6.5, w: (hash(salt, 7) < 0.5 ? 1 : -1) * 0.42, a: hash(salt, 8) * 6.28, dy: -1.2, cz: -1.5, out: 5, maxP: 0.6, anim: 0.9, dur: Infinity,
+      });
+      shark.obj.position.set(Math.cos(shark.a) * 6.5, -6, -1.5 + Math.sin(shark.a) * 6.5);
     },
-    // depth — метры (для цвета и света), camY — положение камеры по вертикали
-    update(dt, depth, camera, { speed = 0, sub = null } = {}) {
-      subY = sub;
+    // depth — метры (для цвета и света); sub — высота подлодки в сцене; diving — идёт погружение
+    update(dt, depth, camera, { speed = 0, sub = null, diving = false } = {}) {
+      subY = diving ? sub : null;
       time += dt;
+      updateEscorts(dt, depth, sub, diving, camera);
       envAt(depth, env);
       scene.background.copy(env.water);
       scene.fog.color.copy(env.water);
@@ -496,6 +593,7 @@ export function createWorld(scene, { low = false } = {}) {
     blips() {
       const out = [];
       for (const items of slots.values()) for (const it of items) if (it.update || it.light) out.push(it.obj.position);
+      for (const m of escorts) out.push(m.obj.position);
       return out;
     },
     envAt: (d) => envAt(d, { water: new THREE.Color(), fog: 0, hemi: 0, sun: 0 }),

@@ -620,7 +620,7 @@ export function createCoral(seed = 1) {
 
 // ---------- Акула ----------
 // Нос в +x. Три звена (голова, хвостовой стебель, хвост) машут вбок; окраска — тёмная спина, белое брюхо.
-const SHARK_DARK = new THREE.Color(0x46525e), SHARK_BELLY = new THREE.Color(0xe6eaee);
+const SHARK_DARK = new THREE.Color(0x46525e), SHARK_BELLY = new THREE.Color(0xa9b2ba);
 function sharkLathe(prof, flat = 0.82) {
   const geo = new THREE.LatheGeometry(new THREE.SplineCurve(prof.map(([r, h]) => new THREE.Vector2(r, h))).getPoints(24), 20);
   geo.rotateZ(-Math.PI / 2);
@@ -649,9 +649,12 @@ export function createShark({ tint = 0x46525e, scale = 1 } = {}) {
   const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
   const finM = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.6, side: THREE.DoubleSide });
   const g = new THREE.Group();
-  // голова и туловище
+  g.rotation.order = 'YZX';
+  // голова и туловище (тоже чуть покачиваются — акула плывёт всем телом)
+  const fr = new THREE.Group();
+  g.add(fr);
   const front = new THREE.Mesh(sharkLathe([[0.42, -0.6], [0.55, 0.2], [0.52, 1.0], [0.38, 1.7], [0.2, 2.15], [0.001, 2.4]]), skin);
-  g.add(front);
+  fr.add(front);
   const dorsal = new THREE.Mesh(finGeo([[0.55, 0], [-0.25, 0], [-0.35, 0.85]]), finM);
   dorsal.position.set(0, 0.48, 0);
   const pecL = new THREE.Mesh(finGeo([[0.35, 0], [-0.35, 0], [-0.6, -0.75]]), finM);
@@ -662,11 +665,11 @@ export function createShark({ tint = 0x46525e, scale = 1 } = {}) {
   const eyeR = eyeL.clone(); eyeR.position.z = -0.24;
   const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 4, 12, Math.PI * 0.9), eyeM);
   mouth.rotation.set(Math.PI / 2, 0, Math.PI * 0.55); mouth.position.set(1.72, -0.22, 0);
-  g.add(dorsal, pecL, pecR, eyeL, eyeR, mouth);
+  fr.add(dorsal, pecL, pecR, eyeL, eyeR, mouth);
   for (const s of [1, -1]) for (let i = 0; i < 5; i++) {
     const gill = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.26, 0.01), eyeM);
     gill.position.set(1.25 - i * 0.1, -0.02, s * 0.38);
-    g.add(gill);
+    fr.add(gill);
   }
   // хвостовой стебель
   const rear = new THREE.Group();
@@ -685,7 +688,7 @@ export function createShark({ tint = 0x46525e, scale = 1 } = {}) {
   rear.add(tail);
   g.add(rear);
   g.scale.setScalar(scale);
-  g.userData = { rear, tail, ph: Math.random() * 6 };
+  g.userData = { rear, tail, front: fr, ph: Math.random() * 6 };
   return g;
 }
 export function animateShark(sh, t, speed = 1) {
@@ -693,6 +696,7 @@ export function animateShark(sh, t, speed = 1) {
   const w = t * 5.5 * speed + ph;
   rear.rotation.y = Math.sin(w) * 0.22;
   tail.rotation.y = Math.sin(w - 0.9) * 0.4;
+  if (sh.userData.front) sh.userData.front.rotation.y = Math.sin(w + 1.2) * 0.06;
 }
 
 // ---------- Гигантский кальмар ----------
@@ -784,4 +788,142 @@ export function animateSquid(sq, t, pulse) {
     p.needsUpdate = true;
     arm.geometry.computeVertexNormals();
   }
+}
+
+// ---------- Китообразные: дельфин, касатка, кашалот ----------
+// Нос в +x. Хвостовой стебель и лопасти хвоста машут вверх-вниз (как у настоящих китов).
+function bodyLathe(prof, flat, colorFn) {
+  const geo = new THREE.LatheGeometry(new THREE.SplineCurve(prof.map(([r, h]) => new THREE.Vector2(r, h))).getPoints(28), 22);
+  geo.rotateZ(-Math.PI / 2);
+  const p = geo.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), r = Math.hypot(y, z) || 1;
+    p.setZ(i, z * flat);
+    const c = colorFn(x, y / r, z / r);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+function flukeMesh(span, len, mat) {
+  const m = new THREE.Mesh(finGeo([[0.05, 0], [-len * 0.7, span], [-len, span * 0.92], [-len * 0.55, 0], [-len, -span * 0.92], [-len * 0.7, -span]]), mat);
+  m.rotation.x = Math.PI / 2; // лопасти лежат горизонтально
+  return m;
+}
+function cetacean({ front, rear, flat = 0.9, colorFn, finColor, fluke, dorsal, pecs, eye, rearAt = -0.4, extra = null, scale = 1, rough = 0.45 }) {
+  const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0.05 });
+  const finM = new THREE.MeshStandardMaterial({ color: finColor, roughness: rough, side: THREE.DoubleSide });
+  const g = new THREE.Group();
+  g.rotation.order = 'YZX';
+  const body = new THREE.Group();
+  g.add(body);
+  body.add(new THREE.Mesh(bodyLathe(front, flat, colorFn), skin));
+  if (dorsal) { const d = new THREE.Mesh(finGeo(dorsal.pts), finM); d.position.set(dorsal.x, dorsal.y, 0); body.add(d); }
+  if (pecs) for (const s of [1, -1]) {
+    const pf = new THREE.Mesh(finGeo(pecs.pts), finM);
+    pf.position.set(pecs.x, pecs.y, s * pecs.z);
+    pf.rotation.x = s * -1.2;
+    pf.rotation.y = s * 0.3;
+    body.add(pf);
+  }
+  if (eye) for (const s of [1, -1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(eye.r, 8, 6), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+    e.position.set(eye.x, eye.y, s * eye.z);
+    body.add(e);
+  }
+  const rearG = new THREE.Group();
+  rearG.position.x = rearAt;
+  rearG.add(new THREE.Mesh(bodyLathe(rear, flat, (x, ny, nz) => colorFn(x + rearAt, ny, nz)), skin));
+  const tail = new THREE.Group();
+  tail.position.x = rear[0][1];
+  tail.add(flukeMesh(fluke.span, fluke.len, finM));
+  rearG.add(tail);
+  body.add(rearG);
+  if (extra) extra(body, skin, finM);
+  g.scale.setScalar(scale);
+  g.userData = { rear: rearG, tail, body, ph: Math.random() * 6 };
+  return g;
+}
+export function animateCetacean(o, t, speed = 1) {
+  const { rear, tail, body, ph } = o.userData;
+  const w = t * 3.2 * speed + ph;
+  rear.rotation.z = Math.sin(w) * 0.16;
+  tail.rotation.z = Math.sin(w - 1.0) * 0.32;
+  body.rotation.z = Math.sin(w + 0.8) * 0.03;
+}
+const C = (hex) => new THREE.Color(hex);
+const mix = (a, b, k) => a.clone().lerp(b, Math.min(1, Math.max(0, k)));
+
+export function createDolphin(scale = 1) {
+  const back = C(0x56636f), belly = C(0xd5dadf);
+  return cetacean({
+    front: [[0.3, -0.4], [0.42, 0.2], [0.45, 0.6], [0.4, 0.95], [0.33, 1.15], [0.13, 1.3], [0.07, 1.58], [0.001, 1.64]],
+    rear: [[0.06, -1.25], [0.12, -1.0], [0.24, -0.5], [0.33, 0], [0.38, 0.3]],
+    flat: 0.88,
+    colorFn: (x, ny) => mix(belly, back, THREE.MathUtils.smoothstep(ny, -0.5, 0.15)),
+    finColor: 0x56636f,
+    fluke: { span: 0.45, len: 0.42 },
+    dorsal: { x: -0.05, y: 0.38, pts: [[0.25, 0], [-0.2, 0], [-0.32, 0.4], [-0.1, 0.22]] },
+    pecs: { x: 0.6, y: -0.22, z: 0.3, pts: [[0.12, 0], [-0.12, 0], [-0.3, -0.32]] },
+    eye: { r: 0.035, x: 1.05, y: 0.06, z: 0.3 },
+    scale,
+  });
+}
+
+export function createOrca(scale = 2) {
+  const black = C(0x101215), white = C(0xf2f3f0), saddle = C(0x6e7378);
+  return cetacean({
+    front: [[0.42, -0.4], [0.56, 0.3], [0.58, 0.8], [0.52, 1.2], [0.38, 1.5], [0.18, 1.66], [0.001, 1.72]],
+    rear: [[0.07, -1.3], [0.14, -1.05], [0.3, -0.5], [0.42, 0], [0.45, 0.3]],
+    flat: 0.9,
+    colorFn: (x, ny, nz) => {
+      if (ny < -0.5 && x > -0.9 && x < 1.55) return white.clone();                    // белое брюхо
+      if (x > 0.85 && x < 1.3 && ny > -0.05 && ny < 0.5 && Math.abs(nz) > 0.6) return white.clone(); // пятно за глазом
+      if (ny > 0.75 && x > -0.75 && x < -0.15) return saddle.clone();                // серое «седло»
+      return black.clone();
+    },
+    finColor: 0x101215,
+    fluke: { span: 0.55, len: 0.45 },
+    dorsal: { x: 0.25, y: 0.52, pts: [[0.25, 0], [-0.25, 0], [-0.08, 1.0]] },
+    pecs: { x: 0.85, y: -0.35, z: 0.38, pts: [[0.12, 0], [-0.14, 0], [-0.22, -0.42], [0.02, -0.4]] },
+    eye: { r: 0.04, x: 1.25, y: 0.05, z: 0.4 },
+    scale,
+  });
+}
+
+export function createSpermWhale(scale = 2.4) {
+  const skin = C(0x4a4642), scar = C(0x8a847c);
+  return cetacean({
+    // огромная тупая голова — треть длины тела
+    front: [[0.9, -0.5], [1.12, 0.5], [1.18, 1.5], [1.15, 2.4], [1.1, 3.0], [0.98, 3.28], [0.55, 3.4], [0.001, 3.42]],
+    rear: [[0.1, -2.6], [0.2, -2.2], [0.48, -1.2], [0.78, -0.3], [0.92, 0.1]],
+    flat: 0.78,
+    colorFn: (x, ny, nz) => {
+      const n = Math.sin(x * 13.1 + nz * 7.3) * Math.sin(x * 5.7 - ny * 9.1);
+      return n > 0.82 ? scar.clone() : skin.clone().multiplyScalar(0.92 + 0.08 * Math.sin(x * 3 + ny * 4));
+    },
+    finColor: 0x433f3b,
+    fluke: { span: 1.25, len: 0.95 },
+    dorsal: { x: -0.8, y: 0.8, pts: [[0.4, 0], [-0.4, 0], [-0.2, 0.28]] },
+    pecs: { x: 1.4, y: -0.75, z: 0.7, pts: [[0.18, 0], [-0.18, 0], [-0.3, -0.45]] },
+    eye: { r: 0.06, x: 1.75, y: -0.5, z: 0.82 },
+    rearAt: -0.5,
+    rough: 0.7,
+    extra: (body) => {
+      // узкая нижняя челюсть с зубами
+      const jaw = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 1.9, 4, 10), new THREE.MeshStandardMaterial({ color: 0xcfcac0, roughness: 0.6 }));
+      jaw.rotation.z = Math.PI / 2;
+      jaw.position.set(2.25, -0.95, 0);
+      body.add(jaw);
+      const toothM = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.3 });
+      for (let i = 0; i < 8; i++) for (const s of [1, -1]) {
+        const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.12, 5), toothM);
+        tooth.position.set(1.6 + i * 0.22, -0.82, s * 0.08);
+        body.add(tooth);
+      }
+    },
+    scale,
+  });
 }
