@@ -63,13 +63,19 @@ const wheel = createWheel({ lod: LOD });
 mergeStatic(wheel.rotor);
 mergeStatic(wheel.stator);
 scene.add(wheel.group);
+// подсветка выигравшей лунки — вращается вместе с ротором
+const glow = new THREE.Mesh(new THREE.RingGeometry(DIM.ringIn + 0.02, DIM.ringOut - 0.04, 6, 1, -PW / 2, PW).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+glow.position.y = 0.135;
+glow.visible = false;
+scene.add(glow);
 const ball = createBall({ lod: LOD });
 scene.add(ball);
 const dolly = createDolly();
 dolly.visible = false;
 scene.add(dolly);
 
-let rotorA = 0, rotorW = 0.15;           // угол и скорость ротора
+let rotorA = 0, rotorW = SPIN.idle, wheelT = 0;   // угол и скорость ротора, время с последнего разгона
 let rest = { rel: WHEEL.indexOf(0) * PW, r: DIM.pocketR, y: DIM.y0 + DIM.pocketY };
 
 // ================= Частицы =================
@@ -377,8 +383,8 @@ function spin() {
   roundStake = stake;
   save();
   number = spinNumber(FORCED_SEED != null ? (Number(FORCED_SEED) + seedCounter++) >>> 0 : randomSeed());
-  rotorW = SPIN.wW;                       // крупье раскручивает колесо
-  plan = planSpin(number, { W0: rotorA, D: DIM, surfaceY });
+  plan = planSpin(number, { W0: rotorA, wStart: rotorW, D: DIM, surfaceY });   // крупье раскручивает колесо
+  wheelT = 0;
   spinT = 0; evIdx = 0; lastFret = null;
   pickFrom.copy(ball.position);
   state = 'spinning';
@@ -472,12 +478,12 @@ function finishSpin() {
 }
 
 // ================= Камера =================
-let camMode = 'base', camAz = 0, resultAt = 0;
+let camMode = 'base', resultAt = 0;
 const TAU = Math.PI * 2;
 const DIRS = {
   base: new THREE.Vector3(0, 1.15, 1).normalize(),
   spin: new THREE.Vector3(0, 1.45, 1).normalize(),
-  result: new THREE.Vector3(0, 1.25, 1).normalize(),
+  result: new THREE.Vector3(0, 2.4, 1).normalize(),
 };
 const ui = { top: $('top'), panel: $('panel') };
 let viewTop = 0, viewBot = 0, wide = true;
@@ -537,9 +543,8 @@ function fitCamera() {
   // на широком экране — колесо и раскладка ставок, на узком — только колесо
   views.base = wide ? fitView([...wheelPts, ...layoutPts], new THREE.Vector3(7, 0, 0), DIRS.base) : fitView(wheelPts, new THREE.Vector3(0, 0, 0), DIRS.base);
   views.spin = fitView([...ring(5.6, [0.66]), ...ring(0.5, [2.2], 4)], new THREE.Vector3(0, 0, 0), DIRS.spin, w < 760 ? 30 : 0);
-  // крупный план: передняя часть колеса, где окажется шарик (камера потом облетает колесо вслед за ним)
-  const front = [...ring(4.9, [0.66], 9, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6), ...ring(2.0, [0.6], 5, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5)];
-  views.result = fitView(front, new THREE.Vector3(0, 0, 2), DIRS.result, w < 760 ? 100 : 130);
+  // вид сверху на колесо целиком — шарик и подсвеченная лунка видны, где бы они ни были
+  views.result = fitView(ring(5.0, [0.66]), new THREE.Vector3(0, 0, 0), DIRS.result, w < 760 ? 100 : 130, 0.97);
   renderHistory();
   layoutSpots();
 }
@@ -547,24 +552,13 @@ window.addEventListener('resize', fitCamera);
 
 const _t = new THREE.Vector3(), _p = new THREE.Vector3();
 function updateCamera(dt, time) {
+  // камера не облетает колесо: общий план → колесо → вид сверху на колесо с подсвеченной лункой → общий план
   let mode = camMode;
-  let az = 0;
-  if (state === 'spinning') {
-    // пока шарик на борту — общий план колеса, затем камера заходит со стороны, где он остановится
-    mode = spinT < plan.TA - 1.4 ? 'spin' : 'result';
-    if (mode === 'result') az = plan.restA + Math.PI / 2;
-  } else if (state === 'result') {
-    // крупный план на шарик, потом общий вид стола — маркер на числе и выплаты фишками
-    if (time - resultAt < 3.2) az = rotorA + rest.rel + Math.PI / 2;
-    else mode = 'base';
-  }
-  let d = (((az - camAz) % TAU) + TAU) % TAU; if (d > Math.PI) d -= TAU;
-  if (mode === 'base') d = -camAz;                  // назад к общему виду — кратчайшим путём к нулю
-  camAz += d * Math.min(1, dt * (state === 'result' ? 2.0 : 1.4));
+  if (state === 'spinning') mode = spinT < plan.TA - 1.2 ? 'spin' : 'result';
+  else if (state === 'result') mode = time - resultAt < 3.5 ? 'result' : 'base';
   const v = views[mode];
-  _t.copy(v.look).applyAxisAngle(_up.set(0, 1, 0), camAz);
-  _p.copy(DIRS[mode]).applyAxisAngle(_up, camAz).multiplyScalar(v.dist).add(_t);
-  _p.sub(_t).applyAxisAngle(_up, Math.sin(time * 0.15) * 0.06).add(_t);
+  _t.copy(v.look);
+  _p.copy(DIRS[mode]).multiplyScalar(v.dist).add(_t);
   const k = Math.min(1, dt * 1.6);
   camPos.lerp(_p, k);
   camTarget.lerp(_t, k);
@@ -581,11 +575,15 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05) * TS;
   time += dt;
   // после остановки шарика колесо постепенно замедляется
-  if (state !== 'spinning') rotorW += (0.12 - rotorW) * Math.min(1, dt * 0.25);
-  rotorA += rotorW * dt;
+  // во время запуска угол ротора берётся из плана (по нему считается путь шарика), потом колесо плавно тормозит
+  wheelT += dt;
+  if (state === 'spinning') { updateSpin(dt); rotorA = plan.W(spinT); rotorW = plan.omega(spinT); }
+  else { rotorW = plan ? plan.omega(wheelT) : SPIN.idle; rotorA += rotorW * dt; }
   wheel.rotor.rotation.y = rotorA;
-  if (state === 'spinning') updateSpin(dt);
-  else polar(rest.r, rotorA + rest.rel, rest.y, ball.position);
+  glow.rotation.y = rotorA + rest.rel;
+  glow.material.opacity = state === 'result' ? 0.7 + 0.3 * Math.sin(time * 5) : Math.max(0, glow.material.opacity - dt * 2);
+  glow.visible = glow.material.opacity > 0.01;
+  if (state !== 'spinning') polar(rest.r, rotorA + rest.rel, rest.y, ball.position);
   if (flashTimer > 0) { flashTimer -= dt / TS; if (flashTimer <= 0) $('result').classList.remove('show'); }
   sparks.update(dt);
   updateChips();
@@ -609,6 +607,7 @@ window.__roulette = {
   get balance() { return store.balance; },
   get number() { return number; },
   get spinT() { return spinT; },
+  get wheelSpeed() { return rotorW; },
   get ballPocket() {
     const a = Math.atan2(-ball.position.z, ball.position.x) - rotorA;
     return WHEEL[((Math.round(a / PW) % 37) + 37) % 37];
