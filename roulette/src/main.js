@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { BETS, CHIPS, WHEEL, LOWER, colorOf, spinRound, settle, rtp, randomSeed, STRAIGHT_MULT, TRAPDOORS } from './game.js';
-import { planSpin, SPIN, PW, SW } from './spin.js';
-import { createWheel, createLowerWheel, createStand, createBall, createRoom, MAT, DIM, surfaceY, polar } from './models.js';
+import { BETS, CHIPS, WHEEL, colorOf, spinNumber, settle, rtp, randomSeed, KIND_NAMES } from './game.js';
+import { planSpin, SPIN, PW } from './spin.js';
+import { createWheel, createTable, createBall, createRoom, createChipMaterials, createDolly, CHIP_R, CHIP_H, CHIP_STYLE, MAT, DIM, surfaceY, polar, TABLE } from './models.js';
+import { betXZ, numXZ, LAYOUT } from './dims.js';
 import { Sfx } from './audio.js';
 import { mergeStatic } from './merge.js';
 
@@ -14,63 +15,62 @@ const LOW = QS.get('quality') ? QS.get('quality') === 'low' : IS_MOBILE;
 const LOD = LOW ? 'low' : 'high';
 const TS = Number(QS.get('ts')) || 1;
 const FORCED_SEED = QS.get('seed');
-const FORCE_DROP = QS.has('drop');     // отладка: шарик всегда проваливается
 
 // ================= Рендер и сцена =================
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW ? 1.5 : 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x120806);
-scene.fog = new THREE.Fog(0x120806, 40, 90);
+scene.background = new THREE.Color(0x100705);
+scene.fog = new THREE.Fog(0x100705, 45, 110);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
+scene.environmentIntensity = 0.6;
 pmrem.dispose();
 
-scene.add(new THREE.HemisphereLight(0xfff0dd, 0x2a1008, 0.45));
-const lamp = new THREE.DirectionalLight(0xffe6c2, 2.4);
-lamp.position.set(3, 18, 6);
+scene.add(new THREE.HemisphereLight(0xfff0dd, 0x2a1008, 0.4));
+// две лампы над столом: над колесом (тени от шарика и турели) и над раскладкой
+const lamp = new THREE.DirectionalLight(0xffe6c2, 2.2);
+lamp.position.set(2, 20, 5);
 lamp.castShadow = true;
 lamp.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
-Object.assign(lamp.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 8, far: 30 });
+Object.assign(lamp.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 8, far: 32 });
 lamp.shadow.bias = -0.0004;
 lamp.shadow.normalBias = 0.02;
 scene.add(lamp);
-const rim = new THREE.DirectionalLight(0xff9a5a, 0.6);
-rim.position.set(-8, 5, -10);
+const lamp2 = new THREE.DirectionalLight(0xffe0b8, 1.3);
+lamp2.position.set(15, 20, 5);
+lamp2.target.position.set(14, 0, 0);
+lamp2.castShadow = !LOW;
+lamp2.shadow.mapSize.set(1024, 1024);
+Object.assign(lamp2.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near: 8, far: 32 });
+lamp2.shadow.normalBias = 0.02;
+scene.add(lamp2, lamp2.target);
+const rim = new THREE.DirectionalLight(0xff9a5a, 0.5);
+rim.position.set(-10, 6, -12);
 scene.add(rim);
-// свет «подвала» — между колёсами
-const under = new THREE.PointLight(0xff5a3a, 18, 12, 1.6);
-under.position.set(0, DIM.y0 - 1.0, 0);
-scene.add(under);
-const underFill = new THREE.PointLight(0xffc070, 6, 10, 1.6);
-underFill.position.set(0, 1.4, 4.5);
-scene.add(underFill);
 
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 250);
 
 scene.add(createRoom({ lod: LOD }));
-{ const st = createStand({ lod: LOD }); mergeStatic(st); scene.add(st); }
+{ const t = createTable({ lod: LOD }); mergeStatic(t); scene.add(t); }
 const wheel = createWheel({ lod: LOD });
-scene.add(wheel.group);
-const lower = createLowerWheel({ lod: LOD });
-scene.add(lower.group);
-// неподвижные детали склеиваются по материалам — меньше отрисовок (люки остаются отдельными)
-mergeStatic(wheel.rotor, new Set(wheel.doors));
+mergeStatic(wheel.rotor);
 mergeStatic(wheel.stator);
-mergeStatic(lower.rotor);
+scene.add(wheel.group);
 const ball = createBall({ lod: LOD });
 scene.add(ball);
+const dolly = createDolly();
+dolly.visible = false;
+scene.add(dolly);
 
-let rotorA = 0, lowerA = 0;
-// где лежит шарик между запусками
-let rest = { on: 'main', rel: WHEEL.indexOf(0) * PW, r: DIM.pocketR, y: DIM.y0 + DIM.pocketY };
+let rotorA = 0, rotorW = 0.15;           // угол и скорость ротора
+let rest = { rel: WHEEL.indexOf(0) * PW, r: DIM.pocketR, y: DIM.y0 + DIM.pocketY };
 
 // ================= Частицы =================
 function particleSystem(geo, mat, max) {
@@ -84,7 +84,7 @@ function particleSystem(geo, mat, max) {
   const list = [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3();
   return {
-    burst(pos, { color = 0xffffff, count = 10, speed = 4, size = 1, life = 1, gravity = -12, floor = 0.03 } = {}) {
+    burst(pos, { color = 0xffffff, count = 10, speed = 4, size = 1, life = 1, gravity = -12, floor = DIM.tableY } = {}) {
       const c = new THREE.Color(color);
       for (let i = 0; i < count; i++) {
         if (list.length >= max) list.shift();
@@ -115,28 +115,79 @@ function particleSystem(geo, mat, max) {
     },
   };
 }
-const sparks = particleSystem(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), LOW ? 200 : 500);
-const coins = particleSystem(new THREE.CylinderGeometry(0.16, 0.16, 0.04, LOW ? 10 : 16), MAT.gold, LOW ? 120 : 260);
+const sparks = particleSystem(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), LOW ? 200 : 400);
+
+// ================= Фишки на сукне =================
+// Стопка на каждую ставку; сумма раскладывается на номиналы (крупные снизу).
+const chipMats = createChipMaterials(!LOW);
+const chipGeo = new THREE.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, LOW ? 20 : 36);
+const chipMesh = {};
+for (const v of CHIPS) {
+  const im = new THREE.InstancedMesh(chipGeo, chipMats[v], 400);
+  im.castShadow = true; im.receiveShadow = true;
+  im.count = 0; im.frustumCulled = false;
+  scene.add(im);
+  chipMesh[v] = im;
+}
+let stacks = [];   // { key, amount, x, z, born, kind: 'bet' | 'win' | 'lose', t0 }
+function chipsOf(amount) {
+  const out = [];
+  let rem = Math.round(amount * 100) / 100;
+  for (const v of [...CHIPS].reverse()) while (rem >= v - 1e-9 && out.length < 14) { out.push(v); rem = Math.round((rem - v) * 100) / 100; }
+  return out.length ? out : [1];
+}
+function syncStacks(animKey) {
+  const old = new Map(stacks.filter((s) => s.kind === 'bet').map((s) => [s.key, s]));
+  stacks = Object.entries(bets).map(([key, amount]) => {
+    const [x, z] = betXZ(key, BETS[key].nums);
+    const prev = old.get(key);
+    return { key, amount, x, z, kind: 'bet', born: key === animKey || !prev ? time : prev.born, spinA: prev?.spinA ?? Math.random() * 6 };
+  });
+}
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _pp = new THREE.Vector3(), _e = new THREE.Euler();
+function updateChips() {
+  const n = Object.fromEntries(CHIPS.map((v) => [v, 0]));
+  for (const st of stacks) {
+    const list = chipsOf(st.amount);
+    const age = time - st.born;
+    let dx = 0, dz = 0, sc = 1;
+    if (st.kind === 'lose') {             // крупье забирает проигравшие фишки к колесу
+      const u = Math.min(1, Math.max(0, (time - st.t0) / 0.7));
+      dx = (2.5 - st.x) * u * u; dz = (4.5 - st.z) * u * u * 0.3; sc = 1 - u;
+      if (u >= 1) continue;
+    }
+    list.forEach((v, i) => {
+      // верхняя фишка падает сверху, когда её только положили
+      const drop = i === list.length - 1 ? Math.max(0, 0.5 - age) * 2.4 : 0;
+      _pp.set(st.x + dx + Math.sin(i * 2.3 + st.spinA) * 0.015, DIM.tableY + CHIP_H * (i + 0.5) + drop * drop, st.z + dz + Math.cos(i * 1.7 + st.spinA) * 0.015);
+      _q.setFromEuler(_e.set(0, st.spinA + i * 0.6, 0));
+      _m4.compose(_pp, _q, _s.setScalar(sc));
+      if (n[v] < 400) chipMesh[v].setMatrixAt(n[v]++, _m4);
+    });
+  }
+  for (const v of CHIPS) { chipMesh[v].count = n[v]; chipMesh[v].instanceMatrix.needsUpdate = true; }
+}
 
 // ================= Состояние и интерфейс =================
 const sfx = new Sfx();
 const $ = (id) => document.getElementById(id);
 const fmt = (v) => v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const CHIP_COLORS = { 1: ['#e8e8e8', '#222'], 5: ['#d9342b', '#fff'], 10: ['#2b6fd9', '#fff'], 50: ['#1f9e5a', '#fff'], 100: ['#1a1a1a', '#ffd27a'] };
 
-const store = JSON.parse(localStorage.getItem('roulette3d.v1') || '{}');
+const store = JSON.parse(localStorage.getItem('roulette3d.v2') || '{}');
 store.balance ??= 1000;
 store.chip = CHIPS.includes(store.chip) ? store.chip : 5;
 store.lastBets ??= {};
 store.history ??= [];
-const save = () => localStorage.setItem('roulette3d.v1', JSON.stringify(store));
+const save = () => localStorage.setItem('roulette3d.v2', JSON.stringify(store));
 
 let bets = {};
 let undoStack = [];
 let state = 'betting'; // betting | spinning | result
+let time = 0;
 const stakeSum = (b = bets) => Math.round(Object.values(b).reduce((s, v) => s + v, 0) * 100) / 100;
+const short = (v) => (v >= 1000 ? Math.round(v / 100) / 10 + 'k' : String(Math.round(v * 100) / 100));
 
-// ---- поле ставок: сетка 14×5 как на европейском столе
+// ---- поле ставок: сетка 14×5 как на европейском столе + точки внутренних ставок поверх
 const cells = {};
 const board = $('board');
 function makeCell(key, html, cls, col, row) {
@@ -149,39 +200,67 @@ function makeCell(key, html, cls, col, row) {
   cells[key] = b;
 }
 makeCell('n0', '<b>0</b>', 'num green', '1', '1 / span 3');
-for (let n = 1; n <= 36; n++) makeCell('n' + n, `<b>${n}</b><em></em>`, 'num ' + colorOf(n), String(Math.ceil(n / 3) + 1), String(3 - ((n - 1) % 3)));
-['c3', 'c2', 'c1'].forEach((k, i) => makeCell(k, '<b>2:1</b><i>x3</i>', 'out', '14', String(i + 1)));
-['d1', 'd2', 'd3'].forEach((k, i) => makeCell(k, `<b>${BETS[k].label}</b><i>x3</i>`, 'out', `${2 + i * 4} / span 4`, '4'));
+for (let n = 1; n <= 36; n++) makeCell('n' + n, `<b>${n}</b>`, 'num ' + colorOf(n), String(Math.ceil(n / 3) + 1), String(3 - ((n - 1) % 3)));
+['c3', 'c2', 'c1'].forEach((k, i) => makeCell(k, '<b>2:1</b>', 'out', '14', String(i + 1)));
+['d1', 'd2', 'd3'].forEach((k, i) => makeCell(k, `<b>${BETS[k].label}</b>`, 'out', `${2 + i * 4} / span 4`, '4'));
 [['low', '1–18'], ['even', 'ЧЁТ'], ['red', '<span class="dia red"></span>'], ['black', '<span class="dia black"></span>'], ['odd', 'НЕЧЁТ'], ['high', '19–36']]
-  .forEach(([k, l], i) => makeCell(k, `<b>${l}</b><i>x2</i>`, 'out', `${2 + i * 2} / span 2`, '5'));
+  .forEach(([k, l], i) => makeCell(k, `<b>${l}</b>`, 'out', `${2 + i * 2} / span 2`, '5'));
+// внутренние ставки: точки на границах и углах чисел
+const spotsLayer = document.createElement('div');
+spotsLayer.className = 'spots';
+board.appendChild(spotsLayer);
+for (const [key, b] of Object.entries(BETS)) {
+  if (key[0] !== 'i') continue;
+  const s = document.createElement('button');
+  s.className = 'spot';
+  s.title = `${KIND_NAMES[b.kind]} ${b.nums.join('-')} — x${b.mult}`;
+  s.innerHTML = '<span class="stake"></span>';
+  s.onclick = (e) => { e.stopPropagation(); placeChip(key); };
+  const hl = (on) => b.nums.forEach((n) => cells['n' + n].classList.toggle('hl', on));
+  s.onpointerenter = () => hl(true);
+  s.onpointerleave = () => hl(false);
+  spotsLayer.appendChild(s);
+  cells[key] = s;
+}
+// положение точек — по реальным размерам клеток (как на 3D-сукне: см. betXZ)
+function layoutSpots() {
+  const br = board.getBoundingClientRect();
+  const rc = (n) => { const r = cells['n' + n].getBoundingClientRect(); return { x: r.left - br.left + r.width / 2, y: r.top - br.top + r.height / 2, l: r.left - br.left, b: r.bottom - br.top }; };
+  const one = rc(1), bottom = one.b + 1.5;
+  for (const [key, b] of Object.entries(BETS)) {
+    if (key[0] !== 'i') continue;
+    const nz = b.nums.filter((n) => n > 0).map(rc);
+    const mx = nz.reduce((s, p) => s + p.x, 0) / nz.length, my = nz.reduce((s, p) => s + p.y, 0) / nz.length;
+    let x = mx, y = my;
+    if (b.nums[0] === 0) { x = one.l - 1.5; if (b.nums.length === 4) y = bottom; }
+    else if (b.nums.length === 3 || b.nums.length === 6) y = bottom;
+    cells[key].style.left = x + 'px';
+    cells[key].style.top = y + 'px';
+  }
+}
 
+const CHIP_CSS = Object.fromEntries(Object.entries(CHIP_STYLE));
 const chipBtns = CHIPS.map((c) => {
   const b = document.createElement('button');
   b.className = 'chip';
   b.textContent = c;
-  const [bg, fg] = CHIP_COLORS[c];
+  const [bg, fg] = CHIP_CSS[c];
   b.style.background = bg; b.style.color = fg;
   b.onclick = () => { store.chip = c; save(); sfx.click(); updateUI(); };
   $('chips').appendChild(b);
   return { b, c };
 });
 
-let round = null, plan = null, spinT = 0, roundBets = null, roundStake = 0, evIdx = 0, lastFret = null;
-let trapGlow = 0;            // 0..1 — подсветка люков
-
-function clearTraps() {
-  for (const c of Object.values(cells)) { c.classList.remove('trap', 'win', 'hit'); const em = c.querySelector('em'); if (em) em.textContent = ''; }
-  for (const d of wheel.doors) { d.userData.mat.emissive.setRGB(0, 0, 0); d.userData.trap = false; }
-  $('traps').classList.remove('show');
-}
+let number = null, plan = null, spinT = 0, roundBets = null, roundStake = 0, evIdx = 0, lastFret = null;
 
 function enterBetting() {
   if (state !== 'result') return;
   state = 'betting';
-  clearTraps();
+  for (const c of Object.values(cells)) c.classList.remove('win', 'hit');
   $('result').classList.remove('show');
-  trapGlow = 0;
   camMode = 'base';
+  if (dolly.visible) dollyT = -time; // убрать маркер
+  syncStacks();
 }
 
 function placeChip(key) {
@@ -192,6 +271,7 @@ function placeChip(key) {
   bets[key] = Math.round(((bets[key] || 0) + store.chip) * 100) / 100;
   undoStack.push([key, store.chip]);
   sfx.chip();
+  syncStacks(key);
   updateUI();
 }
 
@@ -201,21 +281,21 @@ $('undo').onclick = () => {
   const [k, a] = last;
   bets[k] = Math.round((bets[k] - a) * 100) / 100;
   if (bets[k] <= 0) delete bets[k];
-  sfx.click(); updateUI();
+  sfx.click(); syncStacks(); updateUI();
 };
-$('clear').onclick = () => { enterBetting(); bets = {}; undoStack = []; sfx.click(); updateUI(); };
+$('clear').onclick = () => { enterBetting(); bets = {}; undoStack = []; sfx.click(); syncStacks(); updateUI(); };
 $('double').onclick = () => {
   enterBetting();
   if (stakeSum() * 2 > store.balance + 1e-9) { flash('Недостаточно средств'); return; }
   for (const k of Object.keys(bets)) { undoStack.push([k, bets[k]]); bets[k] *= 2; }
-  sfx.chip(); updateUI();
+  sfx.chip(); syncStacks(); updateUI();
 };
 $('repeat').onclick = () => {
   enterBetting();
   if (stakeSum(store.lastBets) > store.balance + 1e-9) { flash('Недостаточно средств'); return; }
-  bets = { ...store.lastBets };
+  bets = Object.fromEntries(Object.entries(store.lastBets).filter(([k]) => BETS[k]));
   undoStack = Object.entries(bets);
-  sfx.chip(); updateUI();
+  sfx.chip(); syncStacks(); updateUI();
 };
 $('spin').onclick = () => spin();
 window.addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); spin(); } });
@@ -224,17 +304,12 @@ $('sound').onclick = () => { sfx.setMuted(!sfx.muted); $('sound').textContent = 
 $('sound').textContent = sfx.muted ? '🔇' : '🔊';
 $('rules').onclick = () => ($('rules-modal').hidden = false);
 $('rules-close').onclick = () => ($('rules-modal').hidden = true);
-{
-  const counts = {};
-  for (const v of LOWER) counts[v] = (counts[v] || 0) + 1;
-  $('pay-table').innerHTML = '<table><tr><th>Ставка</th><th>Множитель</th><th>RTP</th></tr>' + [
-    ['Число (прямая)', `x${STRAIGHT_MULT}, на люке — x${Math.min(...LOWER)}…x${Math.max(...LOWER)}`, 'n7'],
-    ['Красное / Чёрное, Чёт / Нечёт, 1–18 / 19–36', 'x2', 'red'],
-    ['Дюжина, колонка 2:1', 'x3', 'd1'],
-  ].map(([l, m, k]) => `<tr><td>${l}</td><td>${m}</td><td>${(rtp(k) * 100).toFixed(1)}%</td></tr>`).join('') + '</table>' +
-    '<p class="lower-list">Нижнее колесо: ' + Object.keys(counts).map(Number).sort((a, b) => a - b).map((v) => `<b>x${v}</b>${counts[v] > 1 ? ` — ${counts[v]} сектора` : ''}`).join(', ') + '.</p>';
-  $('trap-count').textContent = TRAPDOORS;
-}
+$('pay-table').innerHTML = '<table><tr><th>Ставка</th><th>Чисел</th><th>Выплата</th><th>Множитель</th></tr>' + [
+  ['Число', 1, '35 к 1', 36], ['Сплит — граница двух чисел', 2, '17 к 1', 18], ['Стрит — нижний край столбца, трио с зеро', 3, '11 к 1', 12],
+  ['Угол — пересечение четырёх чисел, первые четыре (0–3)', 4, '8 к 1', 9], ['Линия — нижний угол двух столбцов', 6, '5 к 1', 6],
+  ['Дюжина, колонка 2:1', 12, '2 к 1', 3], ['Красное/чёрное, чёт/нечёт, 1–18/19–36', 18, '1 к 1', 2],
+].map(([l, c, p, m]) => `<tr><td>${l}</td><td>${c}</td><td>${p}</td><td>x${m}</td></tr>`).join('') + '</table>' +
+  `<p class="note">RTP каждой ставки — ${(rtp('n0') * 100).toFixed(1)}%.</p>`;
 
 let flashTimer = 0;
 function flash(text) {
@@ -252,7 +327,7 @@ function updateUI() {
   const spinning = state === 'spinning';
   for (const [k, el] of Object.entries(cells)) {
     el.classList.toggle('has', !!bets[k]);
-    el.querySelector('.stake').textContent = bets[k] ? (bets[k] >= 1000 ? Math.round(bets[k] / 100) / 10 + 'k' : String(Math.round(bets[k] * 100) / 100)) : '';
+    el.querySelector('.stake').textContent = bets[k] ? short(bets[k]) : '';
     el.disabled = spinning;
   }
   for (const { b, c } of chipBtns) b.classList.toggle('sel', c === store.chip);
@@ -265,20 +340,19 @@ function updateUI() {
 function renderHistory() {
   const h = $('history');
   h.innerHTML = '';
-  const max = window.innerWidth < 760 ? 5 : 10;
-  for (const it of store.history.slice(0, max)) {
+  for (const n of store.history.slice(0, window.innerWidth < 760 ? 8 : 12)) {
     const el = document.createElement('div');
-    el.className = 'hchip ' + colorOf(it.n) + (it.m ? ' drop' : '');
-    el.innerHTML = `<b>${it.n}</b>${it.m ? `<small>x${it.m}</small>` : ''}`;
+    el.className = 'hchip ' + colorOf(n);
+    el.textContent = n;
     h.appendChild(el);
   }
 }
 
 const _v = new THREE.Vector3();
-function popup(pos, text, color, cls = '') {
+function popup(pos, text, color) {
   _v.copy(pos).project(camera);
   const el = document.createElement('div');
-  el.className = 'pop ' + cls;
+  el.className = 'pop';
   el.style.left = ((_v.x + 1) / 2) * window.innerWidth + 'px';
   el.style.top = ((1 - _v.y) / 2) * window.innerHeight + 'px';
   if (color) el.style.color = color;
@@ -302,23 +376,14 @@ function spin() {
   roundBets = { ...bets };
   roundStake = stake;
   save();
-
-  let seed = FORCED_SEED != null ? (Number(FORCED_SEED) + seedCounter++) >>> 0 : randomSeed();
-  round = spinRound(seed);
-  if (FORCE_DROP) while (!round.dropped) round = spinRound(++seed);
-  plan = planSpin(round, { W0: rotorA, L0: lowerA, D: DIM, surfaceY });
+  number = spinNumber(FORCED_SEED != null ? (Number(FORCED_SEED) + seedCounter++) >>> 0 : randomSeed());
+  rotorW = SPIN.wW;                       // крупье раскручивает колесо
+  plan = planSpin(number, { W0: rotorA, D: DIM, surfaceY });
   spinT = 0; evIdx = 0; lastFret = null;
   pickFrom.copy(ball.position);
-  // люки этого запуска
-  for (const n of round.trapdoors) {
-    wheel.doors[WHEEL.indexOf(n)].userData.trap = true;
-    cells['n' + n].classList.add('trap');
-  }
-  $('traps-list').innerHTML = [...round.trapdoors].sort((a, b) => a - b).map((n) => `<span class="${colorOf(n)}">${n}</span>`).join('');
-  $('traps').classList.add('show');
-  sfx.reveal();
   state = 'spinning';
   camMode = 'spin';
+  sfx.click();
   updateUI();
 }
 
@@ -326,108 +391,96 @@ const easeIO = (t) => t * t * (3 - 2 * t);
 function updateSpin(dt) {
   spinT += dt;
   const t = spinT;
-  trapGlow = Math.min(1, trapGlow + dt * 2);
-  // события таймлайна
   while (evIdx < plan.events.length && plan.events[evIdx].t <= t) onEvent(plan.events[evIdx++].e);
-  // люк: открывается, ждёт, закрывается
-  if (round.dropped) {
-    const door = wheel.doors[WHEEL.indexOf(round.number)].userData;
-    const open = t < plan.Td ? 0 : t < plan.Td + 0.22 ? easeIO((t - plan.Td) / 0.22) : t < plan.Tf1 + 0.6 ? 1 : Math.max(0, 1 - (t - plan.Tf1 - 0.6) / 0.4);
-    door.door.rotation.z = open * 1.35;
-  }
   const p = plan.at(t);
   polar(p.r, p.a, p.y, ball.position);
-  if (t < 0.35) ball.position.lerpVectors(pickFrom, _v.copy(ball.position), easeIO(t / 0.35)).y += Math.sin((t / 0.35) * Math.PI) * 0.8;
-  // звук: гул по дорожке и щелчки по перегородкам
+  // крупье берёт шарик из лунки и запускает по борту
+  if (t < 0.4) ball.position.lerpVectors(pickFrom, _v.copy(ball.position), easeIO(t / 0.4)).y += Math.sin((t / 0.4) * Math.PI) * 0.9;
   if (p.where === 'track') { const u = t / plan.TA; sfx.roll(0.9 - u * 0.4, 1 - u * 0.6); }
   else sfx.roll(0, 0.3);
   if (p.rel != null) {
-    const step = p.where === 'lower' ? SW : PW;
-    const f = Math.floor(p.rel / step + 0.5);
-    if (lastFret != null && f !== lastFret && p.where === lastWhere) sfx.tick(p.where === 'lower' ? 0.8 : 0.6);
+    const f = Math.floor(p.rel / PW + 0.5);
+    if (lastFret != null && f !== lastFret) sfx.tick(0.6);
     lastFret = f;
   }
-  lastWhere = p.where;
-  if ((p.where === 'fall' || (p.where === 'lower' && t < plan.Tf1 + 1.2)) && Math.random() < 0.7)
-    sparks.burst(ball.position, { color: 0xffc35a, count: 1, speed: 0.6, size: 0.7, life: 0.5, gravity: -2, floor: DIM.lowerY });
   if (t >= plan.end) finishSpin();
 }
-let lastWhere = '';
 
 function onEvent(e) {
-  const num = round.number;
   if (e === 'deflect') sfx.clack();
   else if (e === 'settle') {
     sfx.thud();
-    popup(_v.copy(ball.position).setY(ball.position.y + 0.6), String(num), { red: '#ff7a6a', black: '#fff6dc', green: '#7dffb0' }[colorOf(num)]);
-    if (round.dropped) { sfx.drumroll(0.9); showBanner('ДВОЙНОЕ ДНО!', 'drop'); }
-  } else if (e === 'door') { sfx.door(); camMode = 'drop'; }
-  else if (e === 'drop') sfx.whoosh();
-  else if (e === 'lowerLand') { sfx.thud(); sparks.burst(ball.position.clone(), { color: 0xff7a4a, count: 20, speed: 3, life: 0.6, gravity: -6, floor: DIM.lowerY }); }
-  else if (e === 'lowerSettle') {
-    const m = round.lowerMult;
-    popup(_v.copy(ball.position).setY(ball.position.y + 0.7), 'x' + m, '#ffd27a', 'big');
-    sparks.burst(ball.position.clone().setY(DIM.lowerY + 0.4), { color: 0xffd27a, count: m >= 100 ? 70 : 35, speed: 5, life: 1, gravity: -5, floor: DIM.lowerY });
+    popup(_v.copy(ball.position).setY(ball.position.y + 0.6), String(number), { red: '#ff7a6a', black: '#fff6dc', green: '#7dffb0' }[colorOf(number)]);
   }
 }
 
-let bannerTimer = 0;
-function showBanner(text, cls) {
-  const b = $('banner');
-  b.textContent = text; b.className = 'show ' + cls;
-  bannerTimer = 1.6;
+// маркер числа: dollyT > 0 — время появления, < 0 — время, когда его начали убирать
+let dollyT = 0;
+function updateDolly() {
+  if (!dollyT) return;
+  const [x, z] = numXZ(dollyNum);
+  if (dollyT > 0) {
+    const u = Math.min(1, (time - dollyT) / 0.5);
+    dolly.visible = true;
+    dolly.position.set(x, DIM.tableY + (1 - easeIO(u)) * 3, z);
+    dolly.rotation.y = (1 - u) * 4;
+  } else {
+    const u = Math.min(1, (time + dollyT) / 0.4);
+    dolly.position.y = DIM.tableY + u * u * 3;
+    if (u >= 1) { dolly.visible = false; dollyT = 0; }
+  }
 }
+let dollyNum = 0;
 
 function finishSpin() {
   state = 'result';
   sfx.roll(0, 0.3);
-  const num = round.number;
-  // где остался шарик
-  const p = plan.at(plan.end);
-  rest = round.dropped
-    ? { on: 'lower', rel: round.sector * SW, r: p.r, y: DIM.lowerY + DIM.ball }
-    : { on: 'main', rel: plan.phiT, r: DIM.pocketR, y: DIM.y0 + DIM.pocketY };
-  const res = settle(roundBets, round);
+  rest = { rel: plan.phiT, r: DIM.pocketR, y: DIM.y0 + DIM.pocketY };
+  const res = settle(roundBets, number);
   store.balance = Math.round((store.balance + res.total) * 100) / 100;
-  store.history.unshift({ n: num, m: round.dropped ? round.lowerMult : 0 });
+  store.history.unshift(number);
   store.history.length = Math.min(store.history.length, 20);
   save();
-  for (const k of Object.keys(BETS)) if (BETS[k].win(num)) cells[k].classList.add(res.wins[k] ? 'win' : 'hit');
-  if (round.dropped) cells['n' + num].querySelector('em').textContent = 'x' + round.lowerMult;
+  for (const k of Object.keys(BETS)) if (BETS[k].win(number) && cells[k]) cells[k].classList.add(res.wins[k] ? 'win' : 'hit');
   const rn = $('result-num');
-  rn.textContent = String(num);
-  rn.className = 'num ' + colorOf(num);
-  const c = colorOf(num);
-  $('result-sub').textContent = num === 0 ? 'зеро' : `${c === 'red' ? 'красное' : 'чёрное'} · ${num % 2 ? 'нечёт' : 'чёт'} · ${num <= 18 ? '1–18' : '19–36'}` + (round.dropped ? ` · дно x${round.lowerMult}` : '');
+  rn.textContent = String(number);
+  rn.className = 'num ' + colorOf(number);
+  const c = colorOf(number);
+  $('result-sub').textContent = number === 0 ? 'зеро' : `${c === 'red' ? 'красное' : 'чёрное'} · ${number % 2 ? 'нечёт' : 'чёт'} · ${number <= 18 ? '1–18' : '19–36'}`;
   const w = $('result-win');
   if (res.total > 0) { w.className = 'win'; w.textContent = '+' + fmt(res.total); }
   else { w.className = 'win lose'; w.textContent = 'ставка не сыграла'; }
   $('result').classList.add('show');
   flashTimer = 0;
   renderHistory();
+  // маркер на выигравшее число, проигравшие фишки уходят, к выигравшим добавляется выплата
+  dollyNum = number; dollyT = time + 0.3;
+  for (const st of stacks) if (!res.wins[st.key]) { st.kind = 'lose'; st.t0 = time + 1.0; }
+  for (const [k, win] of Object.entries(res.wins)) {
+    const [x, z] = betXZ(k, BETS[k].nums);
+    stacks.push({ key: k + '+', amount: win - roundBets[k], x: x + 0.42, z: z - 0.18, kind: 'win', born: time + 0.9, spinA: Math.random() * 6 });
+  }
   if (res.total > 0) {
     const big = res.total >= roundStake * 10;
     sfx.win(big);
     const at = ball.position.clone().setY(ball.position.y + 0.5);
-    coins.burst(at, { count: big ? 50 : 16, speed: big ? 7 : 5, life: 1.6, gravity: -14, floor: round.dropped ? DIM.lowerY : DIM.y0 });
-    sparks.burst(at, { color: 0xffd27a, count: big ? 60 : 24, speed: 6, size: 1.2, life: 1, gravity: -4 });
+    sparks.burst(at, { color: 0xffd27a, count: big ? 60 : 24, speed: 5, size: 1.1, life: 1, gravity: -4, floor: DIM.y0 });
   }
-  camMode = round.dropped ? 'drop' : 'result';
+  camMode = 'result';
+  resultAt = time;
   updateUI();
 }
 
 // ================= Камера =================
-let camMode = 'base', camAz = 0;
+let camMode = 'base', camAz = 0, resultAt = 0;
 const TAU = Math.PI * 2;
-const camTarget = new THREE.Vector3(), camPos = new THREE.Vector3(0, 14, 14);
 const DIRS = {
-  base: new THREE.Vector3(0, 1.05, 1).normalize(),
-  spin: new THREE.Vector3(0, 1.5, 1).normalize(),
-  result: new THREE.Vector3(0, 2.6, 1).normalize(),
-  drop: new THREE.Vector3(0, 0.42, 1).normalize(),
+  base: new THREE.Vector3(0, 1.15, 1).normalize(),
+  spin: new THREE.Vector3(0, 1.45, 1).normalize(),
+  result: new THREE.Vector3(0, 1.25, 1).normalize(),
 };
 const ui = { top: $('top'), panel: $('panel') };
-let viewTop = 0, viewBot = 0;
+let viewTop = 0, viewBot = 0, wide = true;
 const views = {};
 
 const _fitCam = new THREE.PerspectiveCamera(), _up = new THREE.Vector3();
@@ -450,7 +503,7 @@ function fitView(points, center, dir, extraTop = 0, fill = 0.94) {
   };
   let dist = 60;
   for (let pass = 0; pass < 3; pass++) {
-    let lo = 2, hi = 150;
+    let lo = 2, hi = 200;
     for (let it = 0; it < 30; it++) {
       const d = (lo + hi) / 2, m = measure(d);
       if (m && m.x1 - m.x0 <= 2 * fill && m.y1 - m.y0 <= (yMax - yMin) * fill) hi = d; else lo = d;
@@ -467,79 +520,76 @@ function fitView(points, center, dir, extraTop = 0, fill = 0.94) {
   return { look, dist };
 }
 
-const ring = (r, ys, n = 16) => { const a = []; for (let i = 0; i < n; i++) for (const y of ys) a.push(polar(r, (i / n) * Math.PI * 2, y)); return a; };
-const PTS = {
-  base: [...ring(5.5, [DIM.y0 + 0.7, DIM.y0 + 2.0 * 0]), ...ring(5.5, [DIM.y0 - 0.4]), ...ring(6.0, [0.1])],
-  spin: [...ring(5.45, [DIM.y0 + 0.65]), ...ring(1, [DIM.y0 + 1.9], 4)],
-  result: ring(4.3, [DIM.y0 + 0.2]),
-  drop: [...ring(4.95, [DIM.lowerY - 0.1, DIM.lowerY + 0.4]), ...ring(4.6, [DIM.y0 - 0.45])],
-};
+const ring = (r, ys, n = 16, a0 = 0, a1 = TAU) => { const a = []; for (let i = 0; i < n; i++) for (const y of ys) a.push(polar(r, a0 + ((a1 - a0) * i) / (n - (a1 - a0 < TAU ? 1 : 0)), y)); return a; };
+const L = LAYOUT;
+const layoutPts = [];
+for (const x of [L.x0 - 0.3, L.x0 + L.zw + 12 * L.cw + L.colW + 0.3]) for (const z of [L.z0 - 0.3, L.z0 + 3 * L.ch + 2 * L.rowH + 0.3]) layoutPts.push(new THREE.Vector3(x, DIM.tableY, z));
 function fitCamera() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
+  wide = w / h > 1.15;
   viewTop = ui.top.offsetHeight + (w < 760 ? 30 : 0);
   viewBot = ui.panel.offsetHeight;
   camera.setViewOffset(w, h, 0, (viewBot - viewTop) / 2, w, h);
   camera.updateProjectionMatrix();
-  const banner = w < 760 ? 90 : 120;   // место под табличку результата
-  views.base = fitView(PTS.base, new THREE.Vector3(0, DIM.y0 * 0.5, 0), DIRS.base);
-  views.spin = fitView(PTS.spin, new THREE.Vector3(0, DIM.y0, 0), DIRS.spin, w < 760 ? 30 : 0);
-  views.result = fitView(PTS.result, new THREE.Vector3(0, DIM.y0, 0), DIRS.result, banner);
-  views.drop = fitView(PTS.drop, new THREE.Vector3(0, 1.6, 0), DIRS.drop, w < 760 ? 60 : 40, 0.97);
+  const wheelPts = [...ring(6.0, [DIM.tableY, 0.7]), ...ring(0.5, [2.2], 4)];
+  // на широком экране — колесо и раскладка ставок, на узком — только колесо
+  views.base = wide ? fitView([...wheelPts, ...layoutPts], new THREE.Vector3(7, 0, 0), DIRS.base) : fitView(wheelPts, new THREE.Vector3(0, 0, 0), DIRS.base);
+  views.spin = fitView([...ring(5.6, [0.66]), ...ring(0.5, [2.2], 4)], new THREE.Vector3(0, 0, 0), DIRS.spin, w < 760 ? 30 : 0);
+  // крупный план: передняя часть колеса, где окажется шарик (камера потом облетает колесо вслед за ним)
+  const front = [...ring(4.9, [0.66], 9, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6), ...ring(2.0, [0.6], 5, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5)];
+  views.result = fitView(front, new THREE.Vector3(0, 0, 2), DIRS.result, w < 760 ? 100 : 130);
   renderHistory();
+  layoutSpots();
 }
 window.addEventListener('resize', fitCamera);
 
 const _t = new THREE.Vector3(), _p = new THREE.Vector3();
 function updateCamera(dt, time) {
   let mode = camMode;
-  // во время запуска: общий план, пока шарик на борту, затем ближе к лункам
-  if (state === 'spinning' && mode === 'spin' && spinT < plan.TA - 1.2) mode = 'base';
-  const v = views[mode] || views.base;
-  // при провале камера обходит колесо, чтобы шарик был на ближней к зрителю стороне
   let az = 0;
-  if (mode === 'drop' && round?.dropped) {
-    az = plan.lowerEndA + Math.PI / 2;   // сразу туда, где шарик остановится внизу
-    if (state === 'result') az = (rest.on === 'lower' ? lowerA + rest.rel : 0) + Math.PI / 2;
-    // не смотреть сквозь золотую стойку (они стоят через 90°, начиная с 45°)
-    const rel = (((az - Math.PI / 2 - Math.PI / 4) % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2), gap = 0.3;
-    if (rel < gap) az += gap - rel; else if (rel > Math.PI / 2 - gap) az -= rel - (Math.PI / 2 - gap);
+  if (state === 'spinning') {
+    // пока шарик на борту — общий план колеса, затем камера заходит со стороны, где он остановится
+    mode = spinT < plan.TA - 1.4 ? 'spin' : 'result';
+    if (mode === 'result') az = plan.restA + Math.PI / 2;
+  } else if (state === 'result') {
+    // крупный план на шарик, потом общий вид стола — маркер на числе и выплаты фишками
+    if (time - resultAt < 3.2) az = rotorA + rest.rel + Math.PI / 2;
+    else mode = 'base';
   }
   let d = (((az - camAz) % TAU) + TAU) % TAU; if (d > Math.PI) d -= TAU;
-  camAz += d * Math.min(1, dt * (state === 'result' ? 2.5 : 1.6));
+  if (mode === 'base') d = -camAz;                  // назад к общему виду — кратчайшим путём к нулю
+  camAz += d * Math.min(1, dt * (state === 'result' ? 2.0 : 1.4));
+  const v = views[mode];
   _t.copy(v.look).applyAxisAngle(_up.set(0, 1, 0), camAz);
-  _p.copy(DIRS[mode] || DIRS.base).applyAxisAngle(_up, camAz).multiplyScalar(v.dist).add(_t);
-  const orbit = mode === 'drop' ? 0.25 : 0.12;
-  _p.sub(_t).applyAxisAngle(_up.set(0, 1, 0), Math.sin(time * 0.15) * orbit).add(_t);
-  const k = Math.min(1, dt * (mode === 'drop' ? 2.2 : 1.6));
+  _p.copy(DIRS[mode]).applyAxisAngle(_up, camAz).multiplyScalar(v.dist).add(_t);
+  _p.sub(_t).applyAxisAngle(_up, Math.sin(time * 0.15) * 0.06).add(_t);
+  const k = Math.min(1, dt * 1.6);
   camPos.lerp(_p, k);
   camTarget.lerp(_t, k);
   camera.position.copy(camPos);
   camera.lookAt(camTarget);
 }
+const camTarget = new THREE.Vector3(), camPos = new THREE.Vector3(0, 14, 14);
 
 // ================= Главный цикл =================
 const clock = new THREE.Clock();
-let time = 0;
 const debug = { cam: null };
 function tick() {
   requestAnimationFrame(tick);
   const dt = Math.min(clock.getDelta(), 0.05) * TS;
   time += dt;
-  rotorA += SPIN.wW * dt;
-  lowerA += SPIN.wL * dt;
+  // после остановки шарика колесо постепенно замедляется
+  if (state !== 'spinning') rotorW += (0.12 - rotorW) * Math.min(1, dt * 0.25);
+  rotorA += rotorW * dt;
   wheel.rotor.rotation.y = rotorA;
-  lower.rotor.rotation.y = lowerA;
   if (state === 'spinning') updateSpin(dt);
-  else polar(rest.r, (rest.on === 'main' ? rotorA : lowerA) + rest.rel, rest.y, ball.position);
-  // люки светятся золотом
-  const pulse = 0.55 + 0.45 * Math.sin(time * 6);
-  for (const d of wheel.doors) if (d.userData.trap) d.userData.mat.emissive.setRGB(1.0, 0.62, 0.1).multiplyScalar(trapGlow * (0.5 + pulse * 0.7));
+  else polar(rest.r, rotorA + rest.rel, rest.y, ball.position);
   if (flashTimer > 0) { flashTimer -= dt / TS; if (flashTimer <= 0) $('result').classList.remove('show'); }
-  if (bannerTimer > 0) { bannerTimer -= dt / TS; if (bannerTimer <= 0) $('banner').className = ''; }
   sparks.update(dt);
-  coins.update(dt);
+  updateChips();
+  updateDolly();
   if (debug.cam) { camera.position.set(...debug.cam.pos); camera.lookAt(...debug.cam.look); }
   else updateCamera(dt, time);
   renderer.render(scene, camera);
@@ -557,20 +607,14 @@ window.__roulette = {
   spin, placeChip,
   get state() { return state; },
   get balance() { return store.balance; },
-  get round() { return round; },
+  get number() { return number; },
   get spinT() { return spinT; },
-  get plan() { return plan; },
-  // номер лунки под шариком по текущим углам сцены (проверка, что анимация пришла куда нужно)
   get ballPocket() {
     const a = Math.atan2(-ball.position.z, ball.position.x) - rotorA;
     return WHEEL[((Math.round(a / PW) % 37) + 37) % 37];
   },
-  get ballSector() {
-    const a = Math.atan2(-ball.position.z, ball.position.x) - lowerA;
-    return ((Math.round(a / SW) % LOWER.length) + LOWER.length) % LOWER.length;
-  },
   get drawCalls() { return renderer.info.render.calls; },
   get triangles() { return renderer.info.render.triangles; },
   set debugCam(v) { debug.cam = v; },
-  set camMode(v) { camMode = v; },
+  scene,
 };

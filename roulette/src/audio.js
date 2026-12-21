@@ -1,4 +1,4 @@
-// Звуки на WebAudio, без файлов: шарик по борту, щелчки по перегородкам, люк, падение, выигрыш.
+// Звуки на WebAudio, без файлов: шарик по борту, щелчки по перегородкам, отбойник, фишки, выигрыш.
 export class Sfx {
   constructor() {
     this.ctx = null;
@@ -79,10 +79,6 @@ export class Sfx {
   tick(v = 1) { this.noise(0.025, 0.12 + 0.25 * v, 3500 + Math.random() * 1500, 5); this.tone(2400 + Math.random() * 600, 0.03, 'triangle', 0.04 * v); }
   clack() { this.noise(0.06, 0.5, 1800, 3); this.tone(900, 0.08, 'triangle', 0.12, 600); }
   thud() { this.noise(0.08, 0.5, 400, 1.5); this.tone(110, 0.15, 'sine', 0.3, 60); }
-  door() { this.noise(0.12, 0.4, 700, 2); this.tone(180, 0.25, 'square', 0.06, 70); this.tone(90, 0.3, 'sine', 0.25, 45, 0.05); }
-  whoosh() { this.noise(0.5, 0.35, 900, 0.6, 0, 'lowpass'); this.tone(700, 0.5, 'sine', 0.08, 140); }
-  reveal() { [392, 523, 659].forEach((f, i) => this.tone(f, 0.35, 'sawtooth', 0.04, f * 1.01, i * 0.07)); this.noise(0.4, 0.12, 5000, 1, 0, 'highpass'); }
-  drumroll(dur = 1) { for (let t = 0; t < dur; t += 0.06) this.noise(0.05, 0.08 + (t / dur) * 0.2, 260, 1.5, t); }
 
   coins(n = 6) {
     for (let i = 0; i < n; i++) {
