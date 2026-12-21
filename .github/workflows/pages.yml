@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main, master, claude/nifty-goldberg-d7o3n9]
+    branches: [main, master, claude/nifty-goldberg-d7o3n9, claude/nifty-johnson-rh2yly]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,8 @@ jobs:
           node dice/tools/rtp.mjs 20000
           node goldrun/tools/check.mjs 300
           node depth/tools/check.mjs 300000
+          node roulette/tools/rtp.mjs 50000
+          node roulette/tools/check.mjs 500
 
       - name: Build site folder
         run: |
@@ -37,6 +39,8 @@ jobs:
           cp -r goldrun/index.html goldrun/style.css goldrun/favicon.svg goldrun/src goldrun/fonts _site/goldrun/
           mkdir _site/depth
           cp -r depth/index.html depth/style.css depth/favicon.svg depth/src depth/fonts _site/depth/
+          mkdir _site/roulette
+          cp -r roulette/index.html roulette/style.css roulette/favicon.svg roulette/src _site/roulette/
           touch _site/.nojekyll
           node tools/stamp.mjs _site "$GITHUB_SHA"
 

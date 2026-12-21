@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Двойное дно — Рулетка 3D</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="top">
+    <div class="brand">ДВОЙНОЕ <span>ДНО</span><small>Roulette 3D</small></div>
+    <div class="balance-box">
+      <span class="lbl">Баланс</span>
+      <span id="balance">0,00</span>
+      <button id="reset" class="tiny" hidden>Пополнить</button>
+    </div>
+    <div class="top-btns">
+      <button id="rules" class="icon" title="Правила">?</button>
+      <button id="sound" class="icon" title="Звук">🔊</button>
+    </div>
+  </header>
+
+  <div id="history"></div>
+  <div id="traps"><span class="lbl">Двойное дно</span><div id="traps-list"></div></div>
+  <div id="result"><div class="num" id="result-num"></div><div class="sub" id="result-sub"></div><div class="win" id="result-win"></div></div>
+  <div id="banner"></div>
+  <div id="popups"></div>
+
+  <footer id="panel">
+    <div class="board" id="board"></div>
+    <div class="controls">
+      <div class="chips" id="chips"></div>
+      <div class="actions">
+        <button id="undo" class="act" title="Отменить последнюю фишку">↶</button>
+        <button id="clear" class="act" title="Убрать все фишки">✕</button>
+        <button id="double" class="act" title="Удвоить ставки">×2</button>
+        <button id="repeat" class="act" title="Повторить прошлые ставки">⟳</button>
+        <div class="stake-total"><span class="lbl">Ставка</span><b id="stake">0,00</b></div>
+        <button id="spin">КРУТИТЬ</button>
+      </div>
+    </div>
+  </footer>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Двойное дно — правила</h2>
+      <ol>
+        <li>Выберите фишку и ставьте на числа, цвета, чёт/нечёт, половины, дюжины и колонки. Колесо европейское: 0–36, одно зеро.</li>
+        <li>Нажмите <b>КРУТИТЬ</b> (или пробел). В этот момент у <b id="trap-count">5</b> случайных лунок загорается <b>двойное дно</b> — золотой люк. Эти числа подсвечиваются и на поле.</li>
+        <li>Если шарик остановился в лунке с люком, дно проваливается: шарик падает на <b>нижнее колесо</b>, которое крутится в обратную сторону, и выбирает множитель от x40 до x200.</li>
+        <li>Прямая ставка на число обычно платит <b>x30</b>, а если число на люке — множитель нижнего колеса. Остальные ставки платят как обычно, люк на них не влияет.</li>
+        <li>Множитель — полный возврат вместе со ставкой. На зеро проигрывают все ставки, кроме ставки на 0.</li>
+      </ol>
+      <div id="pay-table"></div>
+      <p class="note">Исход выбирается генератором случайных чисел в момент запуска, люки — тоже; шарик просто «доезжает» туда, куда выпало. Игра на виртуальные кредиты, баланс хранится в этом браузере.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
