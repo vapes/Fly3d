@@ -8,12 +8,16 @@ export function wetRoad(src, tex, U) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uRM; varying vec4 vR; varying vec3 vWp;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz; vR = uRM * vec4(vWp, 1.);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D grain, tRefl; uniform float uBlur; uniform mat4 uCar[3]; varying vec4 vR; varying vec3 vWp; float wet, pud, under = 1., nearCar = 1.;
+        uniform sampler2D grain, tRefl; uniform float uBlur; uniform mat4 uCar[3]; uniform vec3 uGlow[3]; varying vec4 vR; varying vec3 vWp; float wet, pud, under = 1., nearCar = 1.; vec3 glow = vec3(0.);
         float n2(vec2 p) { return texture2D(grain, p).r; }`)
       .replace('#include <map_fragment>', `
-        // затемнение под днищем и у колёс
-        for (int i = 0; i < 3; i++) { vec3 l = (uCar[i] * vec4(vWp, 1.)).xyz; vec2 q = abs(l.xz - vec2(0., .2)) - vec2(.86, 1.95); float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.);
-          under *= mix(.03, 1., smoothstep(-.3, .55, d)); nearCar = min(nearCar, smoothstep(-.2, 2.6, d)); }
+        // плотная тень под днищем и чёткое пятно под каждым колесом: без них машина «парит»
+        for (int i = 0; i < 3; i++) { vec3 l = (uCar[i] * vec4(vWp, 1.)).xyz; if (abs(l.x) > 5. || abs(l.z) > 6.) continue;
+          vec2 q = abs(l.xz - vec2(0., .1)) - vec2(.84, 1.9); float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.), h = smoothstep(.0, .5, abs(l.y));
+          under *= mix(mix(.05, 1., smoothstep(-.35, .22, d)), 1., h); nearCar = min(nearCar, smoothstep(-.1, 2.2, d));
+          vec2 w = vec2(abs(l.x) - .98, min(abs(l.z - 1.485), abs(l.z + 1.314))); w = max(abs(w) - vec2(.1, .07), 0.) / vec2(.11, .2);
+          under *= mix(mix(.02, 1., smoothstep(0., 1., length(w))), 1., h);
+          glow += uGlow[i] * exp(-max(d, 0.) * 2.6) * (1. - h) * (.35 + .65 * smoothstep(-.7, .0, d)); }
         // лужи: крупный шум из той же карты зерна, сильно растянутой вдоль трассы
         float w1 = textureLod(grain, vWp.xz * vec2(.0035, .011), 1.).r, w2 = textureLod(grain, vWp.zx * vec2(.041, .017) + .37, 2.).r;
         float base = textureLod(grain, vec2(.5), 12.).r;
@@ -37,7 +41,7 @@ export function wetRoad(src, tex, U) {
       .replace('#include <opaque_fragment>', `
         outgoingLight -= reflectedLight.directSpecular * .85;
         vec3 geoV = normalize(vViewPosition); float nv = clamp(dot(geoV, nonPerturbedNormal), 0., 1.);
-        float F = .045 + .955 * pow(1. - nv, 5.), rr = mix(.34, .035, pud) * mix(.3, 1., nearCar);
+        float F = .045 + .955 * pow(1. - nv, 5.), rr = mix(.34, .035, pud) * mix(.16, 1., nearCar);
         vec2 ru = vR.xy / vR.w + mapN.xy * vec2(.02, .05);
         float dist = length(vViewPosition), L = rr * 6.5;
         vec3 R = vec3(0.); float ws = 0.;
@@ -45,8 +49,10 @@ export function wetRoad(src, tex, U) {
         for (int i = -7; i <= 7; i++) { float q = float(i) / 7., k = exp(-q * q * 2.6); vec2 o = vec2(sin(float(i) * 2.4) * rr * .022, q * rr * .34);
           R += min(safe3(textureLod(tRefl, ru + o, L).rgb), vec3(60.)) * k; ws += k; }
         R /= ws;
-        outgoingLight += R * F * mix(.45, 1., under) * mix(1.15, 1.35, pud);
-        #include <opaque_fragment>`);
+        outgoingLight += R * F * mix(.7, 1., under) * mix(1.15, 1.35, pud);
+        outgoingLight += glow * (alb * 1.4 + .06);
+        #include <opaque_fragment>`)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.;');      // альфа 0 = полотно: его смаз делает этот материал
   };
   return m;
 }
@@ -56,7 +62,7 @@ export class Mirror {
   constructor(low = false) {
     this.rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: low ? 0 : 2 });
     this.cam = new THREE.PerspectiveCamera(); this.M = new THREE.Matrix4();
-    this.U = { tRefl: { value: this.rt.texture }, uRM: { value: this.M }, uBlur: { value: 0 }, uCar: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] } };
+    this.U = { tRefl: { value: this.rt.texture }, uRM: { value: this.M }, uBlur: { value: 0 }, uCar: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] } };
   }
   render(renderer, scene, camera, point, normal, hide) {
     const c = this.cam, view = new THREE.Vector3(), cw = camera.position;

@@ -1,0 +1,154 @@
+// Сцена и рендер ночного овала. Ничего не знает о ставках: получает положения машин и камеры, рисует кадр.
+import * as THREE from 'three';
+import './safe.js';
+import { trackAt, LAP, OUT, R, HALF } from '../../oval/src/track.js';
+import { createWorld } from '../../oval/src/world.js';
+import { createDebris, createPuffs } from '../../oval/src/models.js';
+import { createCar, WHEEL_R } from './car.js';
+import { wetRoad, Mirror } from './road.js';
+import { createPost } from './post.js';
+import { createFx } from './fx.js';
+
+export const CS = 0.93, C0 = 0.55;                       // размер машины относительно модели; высота центра кузова
+const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), T = {}, v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), m0 = new THREE.Matrix4();
+const AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1);
+
+// поза из сценария гонки → матрица машины
+export function poseMatrix(p, out) {
+  trackAt(p.s, p.lat, T);
+  const cb = Math.cos(T.bank), sb = Math.sin(T.bank), roll = p.roll || 0;
+  Z.set(T.fx, 0, T.fz); X.set(-T.nx * cb, -sb, -T.nz * cb); Y.crossVectors(Z, X);
+  q0.setFromRotationMatrix(m0.makeBasis(X, Y, Z)).multiply(q1.setFromAxisAngle(AY, p.yaw || 0)).multiply(q1.setFromAxisAngle(AZ, roll));
+  const lift = CS * Math.max(C0, C0 * Math.abs(Math.cos(roll)) + 0.98 * Math.abs(Math.sin(roll)));
+  v0.set(T.x, T.y + (p.h || 0), T.z).addScaledVector(Y, lift);
+  return out.compose(v0, q0, v1.setScalar(CS)).multiply(m0.makeTranslation(0, -C0, 0));
+}
+
+export function createStage({ canvas, tex, model, colors, low, report }) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1); renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
+  renderer.debug.onShaderError = (gl, prog, vs, fs) => { const log = [gl.getProgramInfoLog(prog), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].filter(Boolean).join(' ').slice(0, 400); console.error(log); report('Видеокарта не приняла шейдер. Пришлите снимок экрана: ' + log); };
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); report('Видеокарте не хватило памяти на эту сцену. Обновите страницу или откройте на компьютере.'); });
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, 1, 0.12, 1400), pcam = camera.clone();
+  scene.fog = new THREE.FogExp2(0x141d30, 0.0042);
+
+  // ---------- стадион ночью
+  const world = createWorld({ low: false, tex }); scene.add(world.root);
+  world.blimp.visible = false; world.sky.visible = false;
+  world.root.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material;
+    if (m.map === tex.trees) m.color.setRGB(0.016, 0.022, 0.04);
+    if (m.isMeshStandardMaterial && m.color.getHex() === 0x18232c) { m.emissive.set(0xffb878); m.emissiveIntensity = 0.5; }   // в ложах горит свет
+  });
+  world.crowdM.emissiveIntensity = 0.16; world.lampM.emissive.set(0xdce8ff); world.lampM.emissiveIntensity = 40;
+  const mirror = new Mirror(low);
+  world.road.material = wetRoad(world.road.material, tex, mirror.U); world.apron.material = wetRoad(world.apron.material, tex, mirror.U); world.pit.material = world.apron.material;
+
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(850, 48, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: { map: { value: tex.sky } },
+    vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position.z = gl_Position.w * .99999; }',
+    // вечер: полоса заката у горизонта, облака с дневной панорамы подсвечены снизу
+    fragmentShader: `precision highp float; varying vec3 d; uniform sampler2D map;
+      void main(){ vec3 v = normalize(d); float h = max(v.y, 0.), az = clamp(dot(v.xz / max(length(v.xz), 1e-4), vec2(-.8762, .4819)) * .5 + .5, 0., 1.);
+        vec3 p = texture2D(map, vec2(atan(v.z, v.x) * .15915494 + .5, clamp(asin(h) * .63661977, .002, .998))).rgb; float cl = smoothstep(.35, .95, p.r);
+        vec3 c = mix(vec3(.030, .050, .105), vec3(.004, .008, .022), smoothstep(0., .55, h)); float g = exp(-h * 7.) * pow(az, 2.2);
+        c += vec3(1.05, .33, .085) * g * .5 + vec3(.16, .08, .15) * exp(-h * 3.2) * pow(az, 1.6) * .22;
+        c *= mix(1., .55 + 1.1 * g, cl * .75); c += cl * vec3(.55, .2, .1) * g * .22;
+        gl_FragColor = vec4(c, 1.); }`,
+  }));
+  sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
+
+  // ---------- прожекторы: под козырьком главной трибуны и на мачтах вдоль остальной трассы
+  const fixtures = [];
+  {
+    const poles = [], n = low ? 14 : 24;
+    for (let i = 0; i < 25; i++) fixtures.push({ p: new THREE.Vector3(-114 + i * 9.5, 21.6, R + 21 + 17 * 1.15 * 0.19 - 0.9), ry: Math.PI, w: 1 });
+    const from = 200 + 26, len = LAP - 240 - 52;         // s = −40…200 — главная прямая, там светит трибуна
+    for (let i = 0; i <= n; i++) { trackAt(from + (len * i) / n, OUT + 9, T); const p = new THREE.Vector3(T.x, 18, T.z); poles.push(p); fixtures.push({ p, ry: Math.atan2(-T.nx, -T.nz), w: 1.25 }); }
+    const N = fixtures.length, L = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 0.62, 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(46, 50, 58), fog: false }), N * 8);
+    const steel = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.5 }), B = new THREE.InstancedMesh(new THREE.BoxGeometry(3.4, 1.7, 0.3), steel, N), P = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.3, 18, 8), steel, poles.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(); let k = 0;
+    fixtures.forEach((f, i) => {
+      q.setFromEuler(new THREE.Euler(0.62, f.ry, 0, 'YXZ')); s.setScalar(f.w); B.setMatrixAt(i, m.compose(f.p, q, s));
+      for (let a = 0; a < 4; a++) for (let b = 0; b < 2; b++) L.setMatrixAt(k++, m.compose(new THREE.Vector3((a - 1.5) * 0.8 * f.w, (b - 0.5) * 0.8 * f.w, 0.2).applyQuaternion(q).add(f.p), q, s));
+    });
+    poles.forEach((p, i) => P.setMatrixAt(i, m.makeTranslation(p.x, 9, p.z)));
+    L.frustumCulled = B.frustumCulled = P.frustumCulled = false; scene.add(L, B, P);
+  }
+
+  // ---------- свет: следует за местом действия
+  scene.add(new THREE.HemisphereLight(0x51689c, 0x1c1a1c, 0.55));
+  const spot = (color, I, ang, size) => { const l = new THREE.SpotLight(color, I, 0, ang, 0.7, 2); if (size) { l.castShadow = true; l.shadow.mapSize.set(size, size); l.shadow.camera.near = 6; l.shadow.camera.far = 110; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.022; l.shadow.radius = 2; } scene.add(l, l.target); return l; };
+  const SM = low ? 1024 : 4096, key = [spot(0xe6eeff, 3400, 0.85, SM), spot(0xe6eeff, 3400, 0.85, low ? 0 : SM)], mast = spot(0xffdcae, 3800, 0.75, SM), head = spot(0xdce8ff, 320, 0.42, 0);
+  const fire = new THREE.PointLight(0xff8a30, 0, 30, 1.6); scene.add(fire);
+
+  // ---------- машины, частицы, обработка
+  const cars = colors.map((c) => { const car = createCar(model); car.apply(c); car.group.matrixAutoUpdate = false; scene.add(car.group); return car; });
+  const fx = createFx(tex, low); scene.add(fx.group);
+  const night = (p, gain) => { p.mat.fragmentShader = p.mat.fragmentShader.replace('c.rgb * t.rgb', `c.rgb * t.rgb * ${gain.toFixed(2)}`); Object.assign(p.mat, { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: p.mat.blending === THREE.AdditiveBlending ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); scene.add(p.points); return p; };
+  const smoke = night(createPuffs(low ? 200 : 600, tex.puff), 0.32), flame = night(createPuffs(low ? 200 : 500, tex.puff, { additive: true }), 7), bits = night(createPuffs(300, tex.puff), 0.9);
+  const post = createPost(cars.length, low ? 2 : 4, low);
+  scene.updateMatrixWorld(); post.uv.wheels.value = cars[0].wheels.map((w) => w.getWorldPosition(new THREE.Vector3()));
+  const cubeRT = new THREE.WebGLCubeRenderTarget(low ? 128 : 384, { type: THREE.HalfFloatType }), cube = new THREE.CubeCamera(0.4, 900, cubeRT), pmrem = new THREE.PMREMGenerator(renderer); scene.add(cube);
+  let envRT = null, W = 0, H = 0, bakes = 0;
+
+  function bake(i) {                                      // отражения на лаке: снимок того, что вокруг главной машины
+    const g = cars[i].group, parts = [fx.group, smoke.points, bits.points, g], vis = parts.map((o) => o.visible); parts.forEach((o) => { o.visible = false; });
+    cube.position.setFromMatrixPosition(g.matrix); cube.position.y += 0.85;
+    renderer.shadowMap.autoUpdate = false; cube.update(renderer, scene);
+    const first = !envRT; envRT = pmrem.fromCubemap(cubeRT.texture, envRT);
+    parts.forEach((o, k) => { o.visible = vis[k]; });
+    if (first) { for (const c of cars) c.setEnv(envRT.texture); for (const d of debris.flat()) d.o.traverse((o) => { if (o.isMesh) o.material.envMap = envRT.texture; }); }
+  }
+  const debris = colors.map((c, i) => {
+    const list = createDebris({ hex: 0x888888 }, null), wing = cars[i].body.children[1].children[0].clone(true), g = new THREE.Group();
+    wing.position.set(0, -1.25, 1.6); wing.visible = true; g.add(wing); g.visible = false; list.push({ o: g, r: 0.12, v: new THREE.Vector3(), w: new THREE.Vector3() });
+    list.forEach((d) => { scene.add(d.o); }); return list;
+  });
+  const paintDebris = (i, hex) => { for (const d of debris[i]) d.o.traverse((o) => { if (o.isMesh && o.material.side === THREE.DoubleSide && !o.material.map) { o.material.color.set(hex).multiplyScalar(0.8); } }); };
+
+  function halos() {
+    const h = fx.halo; h.begin();
+    for (const f of fixtures) h.add([f.p.x, f.p.y, f.p.z, 15 * f.w], [0.2, 0.25, 0.36, 1], [0, 0, 0, 0]);
+    for (const c of cars) if (!c.wrecked && c.group.visible) for (const k of [-1, 1]) {
+      // ореол фары виден только спереди, фонаря — только сзади
+      v0.set(k * 0.66, 0.61, 2.26).applyMatrix4(c.group.matrix); Z.setFromMatrixColumn(c.group.matrix, 2).normalize(); const f = Z.dot(v1.subVectors(camera.position, v0).normalize());
+      if (f > 0) h.add([v0.x, v0.y, v0.z, 1.4], [0.4 * f, 0.5 * f, 0.68 * f, 1], [0, 0, 0, 0]);
+      v0.set(k * 0.5, 0.92, -1.98).applyMatrix4(c.group.matrix); if (f < 0) h.add([v0.x, v0.y, v0.z, 0.8], [-1.1 * f, -0.045 * f, -0.02 * f, 1], [0, 0, 0, 0]);
+    }
+    h.end();
+  }
+
+  const S = {
+    renderer, scene, camera, pcam, world, cars, debris, paintDebris, smoke, flame, bits, fire, post, scale: 1,
+    size() { return [W, H]; },
+    resize(w, h) {
+      w = Math.max(2, Math.round(w * S.scale)); h = Math.max(2, Math.round(h * S.scale)); if (w === W && h === H) return;
+      W = w; H = h; renderer.setSize(W, H, false); post.setSize(W, H); mirror.rt.setSize(low ? W / 3 | 0 : W >> 1, low ? H / 3 | 0 : H >> 1);
+    },
+    // o: { mats, prev — матрицы машин сейчас и выдержку назад, spin — поворот колёс за выдержку, focus: { s, i } — место действия и главная машина,
+    //      blur — смаз полотна в метрах, dist — фокус, ap — диафрагма, fxTime, fxCars, shutter, v, cut — смена плана }
+    render(o) {
+      renderer.info.reset();
+      cars.forEach((c, i) => { c.group.matrix.copy(o.mats[i]); c.group.matrixWorldNeedsUpdate = true; post.uv.prev.value[i].copy(o.prev[i]); post.uv.inv.value[i].copy(o.mats[i]).invert(); mirror.U.uCar.value[i].copy(post.uv.inv.value[i]); mirror.U.uGlow.value[i].copy(c.glow).multiplyScalar(c.wrecked ? 0 : 1); post.uv.spin.value[i] = o.spin[i]; });
+      const s = o.focus.s, at = (ds, lat, y, out) => { trackAt(s + ds, lat, T); return out.set(T.x, y == null ? T.y : y, T.z); };
+      at(15, 21.5, 21, key[0].position); at(-17, 21.5, 21, key[1].position); at(2, -3, null, key[0].target.position); at(-4, -3, null, key[1].target.position); at(24, -27, 25, mast.position); at(-3, 0, null, mast.target.position);
+      const fm = o.mats[o.focus.i]; head.position.set(0, 0.57, 2.3).applyMatrix4(fm); head.target.position.set(0, -0.2, 16).applyMatrix4(fm); head.intensity = cars[o.focus.i].wrecked ? 0 : 320;
+      halos(); fx.update(o.fxTime, o.fxCars, o.shutter, o.v);
+      const k = H / (2 * Math.tan((camera.fov * Math.PI) / 360)); for (const p of [smoke, flame, bits]) p.mat.uniforms.k.value = k;
+      scene.updateMatrixWorld(); camera.updateMatrixWorld(); pcam.updateMatrixWorld();
+      post.uv.iVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert(); post.uv.pVP.value.multiplyMatrices(pcam.projectionMatrix, pcam.matrixWorldInverse);
+      post.uv.near.value = camera.near; post.uv.far.value = camera.far; mirror.U.uBlur.value = o.blur;
+      // тени снимаются при первом проходе, поэтому после снимка окружения (без главной машины) — ещё раз
+      if (o.cut || !envRT || (!low && bakes++ % 2 === 0)) { renderer.shadowMap.needsUpdate = true; bake(o.focus.i); }
+      renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+      trackAt(s, o.focus.lat, T); const cb = Math.cos(T.bank), sb = Math.sin(T.bank); v0.set(T.x, T.y, T.z); v1.set(-T.nx * sb, cb, -T.nz * sb);
+      mirror.render(renderer, scene, camera, v0.clone(), v1.clone(), [world.road, world.apron, world.pit]);
+      renderer.setRenderTarget(post.main); renderer.clear(); renderer.render(scene, camera);
+      post.dof.focus.value = o.dist; post.dof.ap.value = o.ap; post.out.time.value = o.fxTime % 10; post.render(renderer);
+    },
+  };
+  return S;
+}
+export { WHEEL_R };

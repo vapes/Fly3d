@@ -12,6 +12,7 @@
     "depth:check": "node depth/tools/check.mjs 1000000",
     "roulette:rtp": "node roulette/tools/rtp.mjs",
     "roulette:check": "node roulette/tools/check.mjs 2000",
-    "oval:check": "node oval/tools/check.mjs 2000"
+    "oval:check": "node oval/tools/check.mjs 2000",
+    "night:check": "node night/tools/check.mjs"
   }
 }

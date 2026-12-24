@@ -2,9 +2,10 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Ночной овал — эталонный кадр</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Ночной овал: гонки со ставками</title>
   <link rel="icon" href="../oval/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="../oval/style.css" />
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
@@ -14,8 +15,67 @@
   <canvas id="scene"></canvas>
   <div id="loading">Включаем прожекторы…</div>
   <p id="fault" role="alert" hidden></p>
-  <nav id="shots" aria-label="Камеры"></nav>
-  <p id="credit">Модель машины: <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept">Car Concept</a>, Eric Chadwick / DGG, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, с изменениями</p>
+
+  <header id="top">
+    <div class="brand">Ночной овал</div>
+    <div class="balance-box">
+      <span class="lbl">Баланс</span>
+      <span id="balance">0,00</span>
+      <button id="reset" class="tiny" hidden>Пополнить</button>
+    </div>
+    <div class="top-btns">
+      <button id="rules" class="icon" title="Правила" aria-label="Правила">?</button>
+      <button id="sound" class="icon" title="Звук" aria-label="Звук">🔊</button>
+    </div>
+  </header>
+
+  <aside id="tower"><div id="lap">Круг 1 из 3</div><ol id="stand"></ol></aside>
+  <div id="history" aria-label="Победители прошлых гонок"></div>
+  <div id="banner" role="status"></div>
+  <div id="lights"><i></i><i></i><i></i></div>
+
+  <footer id="panel">
+    <div id="cards"></div>
+    <div class="controls">
+      <div class="chips" id="chips"></div>
+      <button id="garage" class="act">Гараж</button>
+      <button id="clear" class="act">Сбросить</button>
+      <button id="repeat" class="act">Повторить</button>
+      <div class="stake-total"><span class="lbl">Ставка</span><b id="stake">0,00</b></div>
+      <button id="go">Старт</button>
+    </div>
+  </footer>
+
+  <section id="garage-panel" aria-label="Гараж" hidden>
+    <div id="tabs" role="tablist"></div>
+    <div id="opts"></div>
+    <div class="g-foot"><button id="g-random" class="act">Случайная</button><button id="g-done">Готово</button></div>
+  </section>
+
+  <div id="live">
+    <div id="mybets"></div>
+    <div class="live-btns"><button id="cam" class="act">Камера: авто</button><button id="fast" class="act">Ускорить</button></div>
+  </div>
+
+  <div id="result" hidden>
+    <div class="card"><div id="podium"></div><div id="res-bets"></div><div id="res-total"></div><button id="next">Новая гонка</button></div>
+  </div>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Как играть</h2>
+      <ol>
+        <li>Соберите машину в гараже: цвет, номер, раскраска, антикрыло, диски, подсветка. Она выйдет на старт вместе с «Кометой» №33 и «Молнией» №88.</li>
+        <li>Выберите фишку и нажимайте на ставки. <b>«Придёт первой»</b>: машина выиграет гонку. <b>«Не разобьётся»</b>: машина доедет до финиша на любом месте.</li>
+        <li>Можно ставить сразу на несколько машин и на обе ставки. Выигрыш = ставка × коэффициент.</li>
+        <li>Перед каждой гонкой у машин новые темп и риск, от них зависят коэффициенты. Внешний вид машины на них не влияет.</li>
+        <li>Разбиться могут одна или две машины. Хотя бы одна всегда доезжает.</li>
+      </ol>
+      <p class="note">Исход выбирает генератор случайных чисел в момент старта, после того как ставки приняты. Средний возврат любой ставки около 96%. Игра на виртуальные кредиты, без реальных денег; баланс и машина хранятся в этом браузере.</p>
+      <p class="note">Модель машины: <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept">Car Concept</a>, Eric Chadwick / DGG, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, с изменениями.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

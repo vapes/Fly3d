@@ -14,10 +14,10 @@ export function createPost(nCars, samples, low = false) {
   const M4 = () => Array.from({ length: nCars }, () => new THREE.Matrix4());
   const uv = {
     tD: { value: main.depthTexture }, iVP: { value: new THREE.Matrix4() }, pVP: { value: new THREE.Matrix4() }, near: { value: 0.1 }, far: { value: 1000 },
-    inv: { value: M4() }, prev: { value: M4() }, wheels: { value: [] }, spin: { value: 0 }, roadP: { value: new THREE.Vector4() },
+    inv: { value: M4() }, prev: { value: M4() }, wheels: { value: [] }, spin: { value: new Array(nCars).fill(0) }, tC: { value: main.texture },
   };
   const velM = mat(uv, `
-    precision highp float; varying vec2 vUv; uniform sampler2D tD; uniform mat4 iVP, pVP, inv[N], prev[N]; uniform vec3 wheels[4]; uniform float spin, near, far; uniform vec4 roadP;
+    precision highp float; varying vec2 vUv; uniform sampler2D tD; uniform mat4 iVP, pVP, inv[N], prev[N]; uniform vec3 wheels[4]; uniform float spin[N], near, far; uniform sampler2D tC;
     void main() {
       float z = texture2D(tD, vUv).r; vec4 w = iVP * vec4(vUv * 2. - 1., z * 2. - 1., 1.); w /= w.w;
       float lin = near * far / (far - z * (far - near)), id = 0.; vec4 pw = w;
@@ -25,13 +25,13 @@ export function createPost(nCars, samples, low = false) {
         vec3 l = (inv[i] * w).xyz;
         if (abs(l.x) < 1.3 && l.y > .012 && l.y < 1.5 && l.z > -2.15 && l.z < 2.62) {
           id = float(i) + 1.;
-          for (int k = 0; k < 4; k++) { vec3 q = l - wheels[k]; if (abs(q.x) < .16 && length(q.yz) < .39) { float c = cos(spin), s = sin(spin); q.yz = mat2(c, s, -s, c) * q.yz; l = q + wheels[k]; id += .5; break; } }
+          for (int k = 0; k < 4; k++) { vec3 q = l - wheels[k]; if (abs(q.x) < .16 && length(q.yz) < .39) { float c = cos(spin[i]), s = sin(spin[i]); q.yz = mat2(c, s, -s, c) * q.yz; l = q + wheels[k]; id += .5; break; } }
           pw = prev[i] * vec4(l, 1.);
         }
       }
       vec4 p = pVP * pw; vec2 v = z >= 1. ? vec2(0.) : vUv - (p.xy / p.w * .5 + .5);
       // рисунок дороги смазывает её собственный материал: отражения и тени при этом остаются чёткими
-      if (id == 0. && abs(dot(w.xyz, roadP.xyz) + roadP.w) < .05 && lin < 60.) { v = vec2(0.); id = .25; }
+      if (id == 0. && texture2D(tC, vUv).a < .3) { v = vec2(0.); id = .25; }
       gl_FragColor = vec4(clamp(safe1(v.x), -1., 1.), clamp(safe1(v.y), -1., 1.), id, clamp(safe1(lin), near, far));
     }`, { N: nCars });
   const mbM = mat({ t: { value: null }, tV: { value: vel.texture }, res: { value: new THREE.Vector2() } }, `
