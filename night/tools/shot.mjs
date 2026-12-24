@@ -11,6 +11,7 @@ const pg = await b.newPage({ viewport: { width: +w, height: +h } }); let bad = 0
 pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text())) { console.log(m.type(), m.text().slice(0, 900)); if (m.type() === 'error') bad = 1; } }); pg.on('pageerror', (e) => { console.log('pageerror', e.stack); bad = 1; });
 await pg.goto(`http://localhost:${srv.address().port}/night/index.html?hold&scale=1&seed=${process.env.SEED || 5}${process.env.LOW ? '&low' : ''}`);
 await pg.waitForFunction(() => window.__night?.ready, null, { timeout: 60000 }).catch((e) => { console.log(e.message); process.exit(1); });
+if (process.env.CLEAN) await pg.addStyleTag({ content: 'body > :not(canvas) { display: none !important }' });   // CLEAN=1 — кадр без кнопок
 for (const s of plan) {
   const r = await pg.evaluate((s) => {
     const g = window.__night, go = () => { if (g.state === 'bet') { g.openGarage(false); g.place('w0'); g.place('s1'); g.start(); for (let i = 0; i < 70; i++) g.stepOnly(0.05); } };

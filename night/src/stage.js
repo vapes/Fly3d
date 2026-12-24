@@ -43,7 +43,7 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
   });
   world.crowdM.emissiveIntensity = 0.16; world.lampM.emissive.set(0xdce8ff); world.lampM.emissiveIntensity = 40;
   const mirror = new Mirror(low);
-  world.road.material = wetRoad(world.road.material, tex, mirror.U); world.apron.material = wetRoad(world.apron.material, tex, mirror.U); world.pit.material = world.apron.material;
+  world.road.material = wetRoad(world.road.material, tex, mirror.U, low); world.apron.material = wetRoad(world.apron.material, tex, mirror.U, low); world.pit.material = world.apron.material;
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(850, 48, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: { map: { value: tex.sky } },
@@ -60,7 +60,8 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
   sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
 
   // ---------- прожекторы: под козырьком главной трибуны и на мачтах вдоль остальной трассы
-  const fixtures = [];
+  const fixtures = [], lampMeshes = [];                  // сами панели в зеркальный кадр не попадают
+  world.root.traverse((o) => { if (o.isMesh && o.material === world.lampM) lampMeshes.push(o); });
   {
     const poles = [], n = low ? 14 : 24;
     for (let i = 0; i < 25; i++) fixtures.push({ p: new THREE.Vector3(-114 + i * 9.5, 21.6, R + 21 + 17 * 1.15 * 0.19 - 0.9), ry: Math.PI, w: 1 });
@@ -74,7 +75,18 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
       for (let a = 0; a < 4; a++) for (let b = 0; b < 2; b++) L.setMatrixAt(k++, m.compose(new THREE.Vector3((a - 1.5) * 0.8 * f.w, (b - 0.5) * 0.8 * f.w, 0.2).applyQuaternion(q).add(f.p), q, s));
     });
     poles.forEach((p, i) => P.setMatrixAt(i, m.makeTranslation(p.x, 9, p.z)));
-    L.frustumCulled = B.frustumCulled = P.frustumCulled = false; scene.add(L, B, P);
+    L.frustumCulled = B.frustumCulled = P.frustumCulled = false; scene.add(L, B, P); lampMeshes.push(L);
+  }
+
+  // источники бликов на асфальте: прожекторы и мачты внутреннего поля
+  const glints = fixtures.map((f) => ({ p: f.p, d: new THREE.Vector3(Math.sin(f.ry) * 0.81, -0.58, Math.cos(f.ry) * 0.81), I: 260 * f.w * f.w, k: 0 }));
+  for (let i = 0; i < 12; i++) { trackAt((i + 0.5) * (LAP / 12), 0, T); const x = T.x - T.nx * 24, z = T.z - T.nz * 24; if (Math.abs(z - 41) < 8 && Math.abs(x) < 95) continue; glints.push({ p: new THREE.Vector3(x, 24.6, z), d: new THREE.Vector3(T.nx * 0.9, -0.43, T.nz * 0.9), I: 420, k: 0 }); }
+  const lampU = mirror.U.uLampP.value, lampD = mirror.U.uLampD.value;
+  function pickLamps(cam) {                               // ближайшие в поле зрения; дальние плавно гаснут, чтобы список менялся незаметно
+    cam.getWorldDirection(v1);
+    for (const g of glints) { v0.subVectors(g.p, cam.position); const d = v0.length(); g.k = d * (1.25 - v0.dot(v1) / d); }
+    glints.sort((a, b) => a.k - b.k); const lim = glints[lampU.length]?.k ?? 1e9;
+    lampU.forEach((u, i) => { const g = glints[i]; u.set(g.p.x, g.p.y, g.p.z, g.I * Math.min(1, (lim - g.k) / (lim * 0.3))); lampD[i].copy(g.d); });
   }
 
   // ---------- свет: следует за местом действия
@@ -135,6 +147,7 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
       const s = o.focus.s, at = (ds, lat, y, out) => { trackAt(s + ds, lat, T); return out.set(T.x, y == null ? T.y : y, T.z); };
       at(15, 21.5, 21, key[0].position); at(-17, 21.5, 21, key[1].position); at(2, -3, null, key[0].target.position); at(-4, -3, null, key[1].target.position); at(24, -27, 25, mast.position); at(-3, 0, null, mast.target.position);
       const fm = o.mats[o.focus.i]; head.position.set(0, 0.57, 2.3).applyMatrix4(fm); head.target.position.set(0, -0.2, 16).applyMatrix4(fm); head.intensity = cars[o.focus.i].wrecked ? 0 : 320;
+      camera.updateMatrixWorld(); pickLamps(camera);
       halos(); fx.update(o.fxTime, o.fxCars, o.shutter, o.v);
       const k = H / (2 * Math.tan((camera.fov * Math.PI) / 360)); for (const p of [smoke, flame, bits]) p.mat.uniforms.k.value = k;
       scene.updateMatrixWorld(); camera.updateMatrixWorld(); pcam.updateMatrixWorld();
@@ -144,7 +157,7 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
       if (o.cut || !envRT || (!low && bakes++ % 2 === 0)) { renderer.shadowMap.needsUpdate = true; bake(o.focus.i); }
       renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
       trackAt(s, o.focus.lat, T); const cb = Math.cos(T.bank), sb = Math.sin(T.bank); v0.set(T.x, T.y, T.z); v1.set(-T.nx * sb, cb, -T.nz * sb);
-      mirror.render(renderer, scene, camera, v0.clone(), v1.clone(), [world.road, world.apron, world.pit]);
+      mirror.render(renderer, scene, camera, v0.clone(), v1.clone(), [world.road, world.apron, world.pit, fx.halo.mesh, ...lampMeshes]);
       renderer.setRenderTarget(post.main); renderer.clear(); renderer.render(scene, camera);
       post.dof.focus.value = o.dist; post.dof.ap.value = o.ap; post.out.time.value = o.fxTime % 10; post.render(renderer);
     },

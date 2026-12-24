@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 
 // Мокрый асфальт: зеркальный кадр сцены снизу, лужи, смаз рисунка дороги в движении
-export function wetRoad(src, tex, U) {
+export const LAMPS = (low) => (low ? 8 : 18);
+export function wetRoad(src, tex, U, low) {
   const m = new THREE.MeshStandardMaterial({ map: src.map, color: src.color, normalMap: src.normalMap, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.8, envMapIntensity: 0 });
+  m.defines = { ...m.defines, LAMPS: LAMPS(low) };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, { grain: { value: tex.asphalt } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uRM; varying vec4 vR; varying vec3 vWp;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz; vR = uRM * vec4(vWp, 1.);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D grain, tRefl; uniform float uBlur; uniform mat4 uCar[3]; uniform vec3 uGlow[3]; varying vec4 vR; varying vec3 vWp; float wet, pud, under = 1., nearCar = 1.; vec3 glow = vec3(0.);
+        uniform sampler2D grain, tRefl; uniform float uBlur; uniform mat4 uCar[3]; uniform vec3 uGlow[3]; uniform vec4 uLampP[LAMPS]; uniform vec3 uLampD[LAMPS]; varying vec4 vR; varying vec3 vWp; float wet, pud, under = 1., nearCar = 1.; vec3 glow = vec3(0.);
         float n2(vec2 p) { return texture2D(grain, p).r; }`)
       .replace('#include <map_fragment>', `
         // плотная тень под днищем и чёткое пятно под каждым колесом: без них машина «парит»
@@ -39,17 +41,39 @@ export function wetRoad(src, tex, U) {
         vec3 mapN = vec3(0.); for (int i = 0; i < 4; i++) mapN += texture2D(normalMap, vNormalMapUv + vec2((float(i) / 3. - .5) * uBlur * .4, 0.)).xyz * 2. - 1.;
         mapN /= 4.; mapN.xy *= normalScale * (1. - .93 * pud); normal = normalize(tbn * mapN);`)
       .replace('#include <opaque_fragment>', `
-        outgoingLight -= reflectedLight.directSpecular * .85;
+        outgoingLight -= reflectedLight.directSpecular;
         vec3 geoV = normalize(vViewPosition); float nv = clamp(dot(geoV, nonPerturbedNormal), 0., 1.);
         float F = .045 + .955 * pow(1. - nv, 5.), rr = mix(.34, .035, pud) * mix(.16, 1., nearCar);
+        // зеркальный кадр: машины, стена, трибуны. Прожекторов в нём нет, их блики считаются ниже
         vec2 ru = vR.xy / vR.w + mapN.xy * vec2(.02, .05);
-        float dist = length(vViewPosition), L = rr * 6.5;
-        vec3 R = vec3(0.); float ws = 0.;
-        // след блика на мокром асфальте вытянут к зрителю
-        for (int i = -7; i <= 7; i++) { float q = float(i) / 7., k = exp(-q * q * 2.6); vec2 o = vec2(sin(float(i) * 2.4) * rr * .022, q * rr * .34);
-          R += min(safe3(textureLod(tRefl, ru + o, L).rgb), vec3(60.)) * k; ws += k; }
-        R /= ws;
-        outgoingLight += R * F * mix(.7, 1., under) * mix(1.15, 1.35, pud);
+        vec3 R = vec3(0.); float ws = 0., jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
+        for (int i = -8; i <= 8; i++) { float q = (float(i) + jit) / 8., k = exp(-q * q * 2.6); vec2 o = vec2(sin(float(i) * 2.4) * rr * .016, q * rr * .42);
+          R += min(safe3(textureLod(tRefl, ru + o, rr * 5.).rgb), vec3(30.)) * k; ws += k; }
+        outgoingLight += R / ws * F * mix(.7, 1., under) * mix(1.15, 1.35, pud);
+
+        // блики прожекторов: отражение от шероховатой мокрой поверхности (GGX) с зерном асфальта.
+        // Дорожка к зрителю вытягивается сама, как у настоящего фонаря, а в лужах сужается
+        vec3 Nw = inverseTransformDirection(normal, viewMatrix), Gw = inverseTransformDirection(nonPerturbedNormal, viewMatrix), Vw = normalize(cameraPosition - vWp), Lsum = vec3(0.);
+        float far = smoothstep(12., 70., length(vViewPosition)), rough = mix(mix(.05, .17, smoothstep(.25, .75, gr)), .022, pud), nV = max(dot(Gw, Vw), .02);
+        rough = mix(rough, max(rough, .1), far);
+        for (int i = 0; i < LAMPS; i++) {
+          vec3 D = uLampP[i].xyz - vWp; float d2 = dot(D, D), dl = sqrt(d2); vec3 Lw = D / dl;
+          float nL = dot(Gw, Lw), face = max(0., dot(-Lw, uLampD[i])); if (nL <= 0. || uLampP[i].w <= 0. || face <= 0.) continue;
+          vec3 Hw = normalize(Lw + Vw); float nH = clamp(dot(Nw, Hw), 0., 1.), vH = clamp(dot(Vw, Hw), 0., 1.);
+          float a = min(rough + .7 / dl, 1.), a2 = a * a, q = nH * nH * (a2 - 1.) + 1., b2 = .1, w = nH * nH * (b2 - 1.) + 1.;   // размер панели добавляется к шероховатости
+          float lobe = a2 / (3.1416 * q * q) + .05 * b2 / (3.1416 * w * w);
+          float vis = .5 / (nL * sqrt(nV * nV * (1. - a2) + a2) + nV * sqrt(nL * nL * (1. - a2) + a2)), fr = .03 + .97 * pow(1. - vH, 5.);
+          float s = lobe * vis * fr * nL * face * uLampP[i].w / d2 * exp(-dl * .006);
+          if (s < .002) continue;
+          for (int k = 0; k < 3; k++) {                    // машина загораживает прожектор
+            vec3 o = (uCar[k] * vec4(vWp, 1.)).xyz; if (dot(o, o) > 90.) continue;
+            vec3 r = mat3(uCar[k]) * Lw; r = mix(r, vec3(1e-4), lessThan(abs(r), vec3(1e-4)));
+            vec3 t1 = (vec3(-.98, .12, -1.9) - o) / r, t2 = (vec3(.98, .98, 2.2) - o) / r, lo = min(t1, t2), hi = max(t1, t2);
+            float en = max(max(lo.x, lo.y), lo.z), ex = min(min(hi.x, hi.y), hi.z); if (ex > 0.) s *= 1. - smoothstep(-.02, .28, ex - max(en, 0.));
+          }
+          Lsum += min(s, 14.) * vec3(.92, 1., 1.16);
+        }
+        outgoingLight += Lsum * mix(.35, 1., under);
         outgoingLight += glow * (alb * 1.4 + .06);
         #include <opaque_fragment>`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.;');      // альфа 0 = полотно: его смаз делает этот материал
@@ -62,7 +86,8 @@ export class Mirror {
   constructor(low = false) {
     this.rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: low ? 0 : 2 });
     this.cam = new THREE.PerspectiveCamera(); this.M = new THREE.Matrix4();
-    this.U = { tRefl: { value: this.rt.texture }, uRM: { value: this.M }, uBlur: { value: 0 }, uCar: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] } };
+    this.U = { tRefl: { value: this.rt.texture }, uRM: { value: this.M }, uBlur: { value: 0 }, uCar: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
+      uLampP: { value: Array.from({ length: LAMPS(low) }, () => new THREE.Vector4()) }, uLampD: { value: Array.from({ length: LAMPS(low) }, () => new THREE.Vector3()) } };
   }
   render(renderer, scene, camera, point, normal, hide) {
     const c = this.cam, view = new THREE.Vector3(), cw = camera.position;
