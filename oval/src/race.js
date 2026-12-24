@@ -1,0 +1,193 @@
+// Сценарий гонки: по заранее известному исходу (кто разобьётся, кто победит) строит движение машин.
+// Позиции просчитываются с шагом 1/60 с; план проверяется на столкновения и при неудаче строится заново.
+import { rng, LAPS } from './game.js';
+import { LAP } from './track.js';
+
+export const V = 84, TAU_START = 3.5;      // крейсерская скорость, разгон
+export const TOTAL = LAPS * LAP;
+export const DT = 1 / 60;
+export const CAR_L = 5.1, CAR_W = 2.0;
+const LAT_MIN = -5.5, LAT_MAX = 3.5;
+const SLIDE = 1.35;                        // постоянная торможения разбитой машины
+
+const S = (t) => V * (t - TAU_START * (1 - Math.exp(-t / TAU_START)));
+export const FINISH_T = (() => { let a = 0, b = 200; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (S(m) < TOTAL) a = m; else b = m; } return b; })();
+export const END_T = FINISH_T + 14;
+
+const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+const outCubic = (x) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+
+// Стартовая решётка: место → [отставание, ряд]
+export const GRID = [[-7, -3.6], [-14, 2.4], [-21, -3.6]];
+
+function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+export function gridOrder(seed) { return shuffle([0, 1, 2], rng(seed ^ 0x51ab)); }
+
+export function planRace(outcome, seed, grid = [0, 1, 2]) {
+  for (let k = 0; k < 500; k++) {
+    const p = attempt(outcome, rng((seed + k * 7919) >>> 0), grid);
+    if (p) { p.tries = k + 1; return p; }
+  }
+  throw new Error('не удалось построить гонку');
+}
+
+function attempt(outcome, r, grid) {
+  const { winner, crashed } = outcome;
+  const N = Math.ceil(END_T / DT) + 2;
+  const place = [0, 1, 2].map((i) => grid.indexOf(i));
+  const losers = shuffle([0, 1, 2].filter((i) => i !== winner && !crashed[i]), r);
+
+  // --- отрывы: случайные ключи, на финише победитель впереди
+  const keysT = [0, 3.5];
+  while (keysT[keysT.length - 1] < FINISH_T - 5.5) keysT.push(keysT[keysT.length - 1] + 3.2 + r() * 1.8);
+  keysT.push(FINISH_T);
+  const n = keysT.length;
+  const gap2 = 1.6 + r() * r() * 9, gap3 = gap2 + 2.5 + r() * 9;
+  const keys = [0, 1, 2].map((i) => keysT.map((_, k) => {
+    if (k === 0) return GRID[place[i]][0];
+    if (k === 1) return GRID[place[i]][0] * 0.8;
+    if (k === n - 1) return i === winner ? 0 : losers[0] === i ? -gap2 : losers[1] === i ? -gap3 : -4 - r() * 14;
+    if (k === n - 2 && i === winner) return -11 + r() * 12;         // победа чаще вырывается на последнем круге
+    return -19 + r() * 21;
+  }));
+  const dAt = (i, t) => {
+    if (t >= FINISH_T) return keys[i][n - 1];
+    let k = 0;
+    while (keysT[k + 1] < t) k++;
+    return keys[i][k] + (keys[i][k + 1] - keys[i][k]) * smooth((t - keysT[k]) / (keysT[k + 1] - keysT[k]));
+  };
+
+  // --- желаемое время аварий (не раньше, чем все разогнались)
+  const want = crashed.map((c) => (c ? 9 + r() * (FINISH_T - 13) : Infinity));
+  const wreck = [null, null, null];
+  const wob = [0, 1, 2].map(() => ({ f: 0.12 + r() * 0.12, p: r() * 7, c: -2.6 + r() * 2.4, a: 1.5 + r() * 2 }));
+
+  const s = [0, 1, 2].map(() => new Float32Array(N)), lat = [0, 1, 2].map(() => new Float32Array(N));
+  const L = grid.map((_, i) => GRID[place[i]][1]);
+  const P = [0, 0, 0], brake = [null, null, null], cross = [Infinity, Infinity, Infinity];
+  const decel = [40, 40, 40];
+  decel[winner] = 26; if (losers[0] != null) decel[losers[0]] = 34;
+
+  for (let f = 0; f < N; f++) {
+    const t = f * DT;
+    for (let i = 0; i < 3; i++) {
+      if (wreck[i]) { const w = wreckPose(wreck[i], t - wreck[i].t); P[i] = w.s; L[i] = w.lat; continue; }
+      if (!brake[i]) {
+        P[i] = S(t) + dAt(i, t);
+        if (P[i] >= TOTAL && !crashed[i]) { cross[i] = t; brake[i] = { v: V, wait: i === winner ? 0.6 : 0 }; }
+      } else {
+        const b = brake[i];
+        if (b.wait > 0) b.wait -= DT; else b.v = Math.max(0, b.v - decel[i] * DT);
+        P[i] += b.v * DT;
+        if (i === winner && !b.stop && b.v === 0) b.stop = t;
+      }
+      const go = Math.min(1, t / 6);
+      const target = t > FINISH_T ? L[i] : (wob[i].c + wob[i].a * Math.sin(t * wob[i].f * 6.28 + wob[i].p)) * go + GRID[place[i]][1] * (1 - go);
+      L[i] += Math.max(-1.6 * DT, Math.min(1.6 * DT, target - L[i]));
+    }
+    // --- рядом идущие машины расходятся по рядам
+    for (let it = 0; it < 6; it++) {
+      for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+        if (wreck[i] || wreck[j]) continue;
+        const need = 2.85 * (1 - smooth((Math.abs(P[i] - P[j]) - 6.5) / 11));
+        const dl = L[i] - L[j];
+        if (Math.abs(dl) >= need) continue;
+        const push = ((need - Math.abs(dl)) / 2) * (dl > 0 || (dl === 0 && i > j) ? 1 : -1);
+        L[i] += push; L[j] -= push;
+      }
+      for (let i = 0; i < 3; i++) if (!wreck[i]) L[i] = Math.max(LAT_MIN, Math.min(LAT_MAX, L[i]));
+    }
+    // --- авария: когда подошло время и есть свободная сторона
+    for (let i = 0; i < 3; i++) {
+      if (wreck[i] || t < want[i]) continue;
+      if (t > FINISH_T - 1.8) return null;
+      const clear = (dir) => [0, 1, 2].every((j) => j === i || wreck[j] || P[j] - P[i] > 9 || P[j] - P[i] < -19 || (L[j] - L[i]) * dir < 0);
+      const sides = [1, -1].filter(clear);
+      if (!sides.length) continue;
+      const side = sides[Math.floor(r() * sides.length)];
+      const flips = r() < 0.75 ? 1 + Math.floor(r() * 3) : 0;
+      wreck[i] = {
+        t, side, s0: P[i], l0: L[i], v0: (P[i] - s[i][f - 1]) / DT, hit: side > 0 ? 0.55 : 0.75,
+        flips, roof: flips > 0 && r() < 0.45, spin: (r() < 0.5 ? 1 : -1) * (1.2 + r() * 1.6), rest: -14.5 - r() * 4, fire: r() < 0.6,
+      };
+    }
+    for (let i = 0; i < 3; i++) { s[i][f] = P[i]; lat[i][f] = L[i]; }
+    // --- проверка: никто ни через кого не проезжает
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
+      const ds = Math.abs(P[i] - P[j]), dl = Math.abs(L[i] - L[j]);
+      const wi = wreck[i] && t - wreck[i].t > 0.4, wj = wreck[j] && t - wreck[j].t > 0.4;
+      // обломки проверяются по месту на круге: их проезжают и на следующих кругах
+      const dm = wi || wj ? Math.min(ds % LAP, LAP - (ds % LAP)) : ds;
+      if (dm < 5.6 && dl < (wi && wj ? 5.6 : wi || wj ? 3.3 : 2.15)) return null;
+    }
+  }
+
+  // --- «едва удержал»: машину ведёт юзом, но она остаётся в гонке
+  const slips = [];
+  for (let k = 0, m = 1 + Math.floor(r() * 3); k < m; k++) {
+    const car = Math.floor(r() * 3), t = 7 + r() * (FINISH_T - 11);
+    if (!wreck[car] || t < wreck[car].t - 2.5) slips.push({ car, t, dir: r() < 0.5 ? 1 : -1 });
+  }
+
+  const events = [];
+  wreck.forEach((w, car) => {
+    if (!w) return;
+    events.push({ t: w.t, type: 'blow', car }, { t: w.t + w.hit, type: 'hit', car });
+    if (w.flips) { let x = w.hit; for (const [dur] of BOUNCE) { x += dur; events.push({ t: w.t + x, type: 'land', car }); } }
+  });
+  slips.forEach((e) => events.push({ t: e.t, type: 'slip', car: e.car }));
+  cross.forEach((t, car) => { if (t < Infinity) events.push({ t, type: 'cross', car }); });
+  events.sort((a, b) => a.t - b.t);
+
+  const plan = { winner, crashed, wreck, events, cross, slips, stop: brake[winner].stop, grid };
+
+  plan.sample = (i, t, out = {}) => {
+    t = Math.max(0, Math.min(END_T - DT, t));
+    const w = wreck[i];
+    out.roll = 0; out.h = 0; out.yaw = 0; out.wreck = false; out.slip = 0; out.donut = 0;
+    if (w && t >= w.t) { Object.assign(out, wreckPose(w, t - w.t)); out.wreck = true; return out; }
+    const x = t / DT, f = Math.floor(x), u = x - f;
+    const S0 = s[i][f], S1 = s[i][f + 1], l0 = lat[i][f], l1 = lat[i][f + 1];
+    // соседний кадр уже может быть аварийным — путь там непрерывен, интерполяция годится
+    out.s = S0 + (S1 - S0) * u; out.lat = l0 + (l1 - l0) * u; out.v = (S1 - S0) / DT;
+    out.yaw = -Math.atan2((l1 - l0) / DT, Math.max(12, out.v)) * 1.4;
+    for (const e of slips) if (e.car === i) {
+      const k = (t - e.t) / 1.5;
+      if (k > 0 && k < 1) { out.slip = Math.sin(k * Math.PI); out.yaw += e.dir * 0.34 * Math.sin(k * Math.PI * 3) * (1 - k); }
+    }
+    if (i === winner && t > plan.stop) {       // победные «пончики»
+      const y = Math.min(t - plan.stop, 7), a = 2.6 * (y < 0.8 ? (y * y) / 1.6 : y < 6 ? y - 0.4 : 5.6 + 0.5 * (1 - (7 - y) ** 2));
+      out.lat += -3 + 3 * Math.cos(a); out.s += 3 * Math.sin(a); out.yaw += a + 0.45 * smooth(y / 0.8);
+      out.donut = y < 7 ? smooth(y / 0.8) * smooth(7 - y) : 0;
+    }
+    return out;
+  };
+  // место в гонке: порядок в момент t
+  plan.standings = (t) => [0, 1, 2].map((i) => ({ i, s: plan.sample(i, t).s, out: !!(wreck[i] && t >= wreck[i].t), t: wreck[i]?.t, cross: cross[i] <= t ? cross[i] : Infinity }))
+    .sort((a, b) => a.out - b.out || (a.out ? b.t - a.t : a.cross !== b.cross ? a.cross - b.cross : b.s - a.s));
+  // итог: доехавшие по времени, потом разбившиеся — кто позже вылетел, тот выше
+  plan.order = plan.standings(END_T).map((x) => x.i);
+  return plan;
+}
+
+const BOUNCE = [[0.95, 2.7], [0.65, 1.2], [0.42, 0.45]];     // длительность и высота прыжков
+
+// Положение разбитой машины через x секунд после потери управления
+export function wreckPose(w, x) {
+  const h = w.hit, up = w.side > 0;
+  const out = { s: w.s0 + w.v0 * SLIDE * (1 - Math.exp(-x / SLIDE)), v: w.v0 * Math.exp(-x / SLIDE), h: 0 };
+  const edge = up ? 6.9 : -12;
+  if (x < h) out.lat = w.l0 + (edge - w.l0) * (x / h) ** 1.5;
+  else if (up) out.lat = edge + (w.rest - edge) * smooth((x - 1.75) / 2.7);       // от стены скатывается вниз, на траву
+  else out.lat = edge + (w.rest - edge) * outCubic((x - h) / 2.6);
+  const u = Math.max(0, x - h);
+  out.yaw = -w.side * 0.6 * smooth(x / h) + w.spin * 6.28 * outCubic(u / 4) * (w.flips ? 0.45 : 1);
+  out.roll = w.side * (w.flips * 2 * Math.PI + (w.roof ? Math.PI : 0)) * (1 - (1 - Math.min(1, u / 2.4)) ** 2);
+  if (w.flips) {
+    let b = u;
+    for (const [d, H] of BOUNCE) { if (b < d) { const k = b / d; out.h = 4 * H * k * (1 - k); break; } b -= d; }
+  }
+  out.after = u;
+  return out;
+}

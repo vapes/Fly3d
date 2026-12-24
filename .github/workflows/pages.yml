@@ -28,6 +28,7 @@ jobs:
           node depth/tools/check.mjs 300000
           node roulette/tools/rtp.mjs 50000
           node roulette/tools/check.mjs 500
+          node oval/tools/check.mjs 500
 
       - name: Build site folder
         run: |
@@ -41,6 +42,8 @@ jobs:
           cp -r depth/index.html depth/style.css depth/favicon.svg depth/src depth/fonts _site/depth/
           mkdir _site/roulette
           cp -r roulette/index.html roulette/style.css roulette/favicon.svg roulette/src _site/roulette/
+          mkdir _site/oval
+          cp -r oval/index.html oval/style.css oval/favicon.svg oval/src oval/fonts _site/oval/
           touch _site/.nojekyll
           node tools/stamp.mjs _site "$GITHUB_SHA"
 

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Большой овал — гонки со ставками</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="top">
+    <div class="brand">Большой овал</div>
+    <div class="balance-box">
+      <span class="lbl">Баланс</span>
+      <span id="balance">0,00</span>
+      <button id="reset" class="tiny" hidden>Пополнить</button>
+    </div>
+    <div class="top-btns">
+      <button id="rules" class="icon" title="Правила" aria-label="Правила">?</button>
+      <button id="sound" class="icon" title="Звук" aria-label="Звук">🔊</button>
+    </div>
+  </header>
+
+  <aside id="tower">
+    <div id="lap">Круг 1 из 3</div>
+    <ol id="stand"></ol>
+    <canvas id="map" width="300" height="170"></canvas>
+  </aside>
+  <div id="history" aria-label="Победители прошлых гонок"></div>
+  <div id="banner" role="status"></div>
+  <div id="lights"><i></i><i></i><i></i></div>
+
+  <footer id="panel">
+    <div id="cards"></div>
+    <div class="controls">
+      <div class="chips" id="chips"></div>
+      <button id="clear" class="act">Сбросить</button>
+      <button id="repeat" class="act">Повторить</button>
+      <div class="stake-total"><span class="lbl">Ставка</span><b id="stake">0,00</b></div>
+      <button id="go">Старт</button>
+    </div>
+  </footer>
+
+  <div id="live">
+    <div id="mybets"></div>
+    <div class="live-btns">
+      <button id="cam" class="act">Камера: авто</button>
+      <button id="fast" class="act">Ускорить</button>
+    </div>
+  </div>
+
+  <div id="result" hidden>
+    <div class="card">
+      <div id="podium"></div>
+      <div id="res-bets"></div>
+      <div id="res-total"></div>
+      <button id="next">Новая гонка</button>
+    </div>
+  </div>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Как играть</h2>
+      <ol>
+        <li>На старт выходят три машины: красный «Гром» №7, синяя «Комета» №33 и жёлтая «Молния» №88. Гонка — 3 круга по овалу.</li>
+        <li>Выберите фишку и нажимайте на ставки. <b>«Придёт первой»</b> — машина выиграет гонку. <b>«Не разобьётся»</b> — машина доедет до финиша на любом месте.</li>
+        <li>Можно ставить сразу на несколько машин и на обе ставки. Число рядом со ставкой — коэффициент: выигрыш = ставка × коэффициент.</li>
+        <li>Перед каждой гонкой у машин новые темп и риск. Чем выше темп, тем чаще машина побеждает; чем выше риск, тем чаще она разбивается. От них и зависят коэффициенты.</li>
+        <li>Разбиться могут одна или две машины. Хотя бы одна всегда доезжает.</li>
+      </ol>
+      <p class="note">Исход выбирает генератор случайных чисел в момент старта, после того как ставки приняты. Средний возврат любой ставки — около 96%. Игра на виртуальные кредиты, без реальных денег; баланс хранится в этом браузере.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
