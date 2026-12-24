@@ -25,6 +25,7 @@
 | `tools/car.mjs` | готовит `model/car.glb` из исходной модели |
 | `tools/check.mjs` | проверка гаража (`npm run night:check`) |
 | `tools/shot.mjs` | снимки: `node night/tools/shot.mjs . 1280 720 bet garage t=9:nose wreck done` |
+| `tools/flicker.mjs` | мерцание: соседние кадры и карта дрожания, `node night/tools/flicker.mjs . имя t=9:front` |
 
 Параметры адреса: `?stream` — эфир: без кнопок, заезды идут сами один за другим; `?low` — облегчённая графика
 (на телефонах включается сама); `?scale=1` — чёткость; `?seed=5` — повторяемые заезды.

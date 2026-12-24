@@ -147,7 +147,8 @@ export function createCar(model) {
     },
     repair() { this.wrecked = false; U.value.set(0, 0); const c = this.cfg; K.wing.visible = c.wing === 2; K.duck.visible = c.wing === 1; K.split.visible = c.splitter; wheels.forEach((w) => { w.visible = true; }); this.lamps(1, 0.5); },
     crumple(seed) { this.wrecked = true; U.value.set(1, seed % 6.28); K.wing.visible = K.duck.visible = K.split.visible = false; this.lamps(0, 0); },
-    lamps(front, rear) { for (const m of lampsF) m.emissiveIntensity = 55 * front; for (const m of lampsR) m.emissiveIntensity = 30 * rear; },
+    head: 1, dimHead(v) { for (const m of lampsF) m.emissiveIntensity = v ? 0.6 * this.head : 55 * this.head; },   // на время зеркального кадра
+    lamps(front, rear) { this.head = front; for (const m of lampsF) m.emissiveIntensity = 55 * front; for (const m of lampsR) m.emissiveIntensity = 30 * rear; },
     setEnv(t) { group.traverse((o) => { if (o.isMesh) o.material.envMap = t; }); },
   };
   return car;

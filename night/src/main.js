@@ -398,7 +398,7 @@ function updateCamera(dt0) {
   camera.setViewOffset(W, H, vx, vy, W, H); camera.updateProjectionMatrix();
   pcam.projectionMatrix.copy(camera.projectionMatrix); pcam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
   if (key !== shotKey) { shotKey = key; cutNow = true; }
-  return { main, dist: fp ? fp.distanceTo(cp) : cp.distanceTo(ct), ap };
+  return { main, still: /^(turn|wreck|finish|winner)/.test(key), dist: fp ? fp.distanceTo(cp) : cp.distanceTo(ct), ap };
 }
 
 // ================= Кадр =================
@@ -434,7 +434,8 @@ function step(real) {
   sfx.engines(pose.map((p) => { const d = camera.position.distanceTo(p.pos), run = p.wreck ? 0 : 1; return { v: state === 'lights' ? 0.25 + 0.15 * Math.sin(time * 9 + d) : Math.min(1, (p.v || 0) / V) || (p.donut ? 0.8 : 0), g: state === 'bet' ? 0 : run * Math.min(1, 14 / (d + 4)) }; }), state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.4) : state === 'bet' ? 0.12 : 0.6);
   autoT += dt0; if (STREAM && state === 'bet' && autoT > 6) start();
   if (STREAM && resultShown) { if (doneAt == null) doneAt = time; if (time - doneAt > 7) { doneAt = null; newRound(); } }
-  return { mats, prev, spin, focus: { s: pose[c.main].s, lat: Math.max(IN + 0.1, pose[c.main].lat), i: c.main }, blur, dist: c.dist, ap: c.ap, fxTime: t, fxCars, shutter: sh || 1e-4, v: V, cut: cutNow };
+  const run = c.still || state !== 'race' ? 0 : THREE.MathUtils.smoothstep(pose[c.main].v / V, 0.05, 0.5);   // едет ли камера вдоль дороги
+  return { run, mats, prev, spin, focus: { s: pose[c.main].s, lat: Math.max(IN + 0.1, pose[c.main].lat), i: c.main }, blur, dist: c.dist, ap: c.ap, fxTime: t, fxCars, shutter: sh || 1e-4, v: V, cut: cutNow };
 }
 let doneAt = null;
 const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; };

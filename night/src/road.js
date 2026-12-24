@@ -10,8 +10,17 @@ export function wetRoad(src, tex, U, low) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uRM; varying vec4 vR; varying vec3 vWp;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.)).xyz; vR = uRM * vec4(vWp, 1.);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D grain, tRefl; uniform float uBlur; uniform mat4 uCar[3]; uniform vec3 uGlow[3]; uniform vec4 uLampP[LAMPS]; uniform vec3 uLampD[LAMPS]; varying vec4 vR; varying vec3 vWp; float wet, pud, under = 1., nearCar = 1.; vec3 glow = vec3(0.);
-        float n2(vec2 p) { return texture2D(grain, p).r; }`)
+        uniform sampler2D grain, tRefl; uniform float uBlur, uRun; uniform mat4 uCar[3]; uniform vec3 uGlow[3]; uniform vec4 uLampP[LAMPS]; uniform vec3 uLampD[LAMPS]; varying vec4 vR; varying vec3 vWp; float wet, pud, under = 1., nearCar = 1.; vec3 glow = vec3(0.);
+        uniform vec4 uHeadP[6]; uniform vec3 uHeadD[6]; uniform vec4 uPl;
+        // блик одного источника на шероховатой мокрой поверхности (GGX); размер светильника добавляется к шероховатости
+        float glint(vec4 P, vec3 dir, float size, float cone, float rough, vec3 N, vec3 G, vec3 V, float nV, out vec3 L) {
+          vec3 D = P.xyz - vWp; float d2 = max(dot(D, D), .05), dl = sqrt(d2); L = D / dl; float nL = dot(G, L), face = dot(-L, dir);
+          if (nL <= 0. || P.w <= 0. || face <= 0.) return 0.;
+          vec3 Hw = normalize(L + V); float nH = clamp(dot(N, Hw), 0., 1.), vH = clamp(dot(V, Hw), 0., 1.);
+          float a = min(rough + size / dl, 1.), a2 = a * a, q = nH * nH * (a2 - 1.) + 1., b2 = .1, w = nH * nH * (b2 - 1.) + 1.;
+          float lobe = a2 / (3.1416 * q * q) + .05 * b2 / (3.1416 * w * w);
+          float vis = .5 / (nL * sqrt(nV * nV * (1. - a2) + a2) + nV * sqrt(nL * nL * (1. - a2) + a2)), fr = .03 + .97 * pow(1. - vH, 5.);
+          return lobe * vis * fr * nL * pow(face, cone) * P.w / d2 * exp(-dl * .006); }`)
       .replace('#include <map_fragment>', `
         // плотная тень под днищем и чёткое пятно под каждым колесом: без них машина «парит»
         for (int i = 0; i < 3; i++) { vec3 l = (uCar[i] * vec4(vWp, 1.)).xyz; if (abs(l.x) > 5. || abs(l.z) > 6.) continue;
@@ -24,6 +33,9 @@ export function wetRoad(src, tex, U, low) {
         float w1 = textureLod(grain, vWp.xz * vec2(.0035, .011), 1.).r, w2 = textureLod(grain, vWp.zx * vec2(.041, .017) + .37, 2.).r;
         float base = textureLod(grain, vec2(.5), 12.).r;
         pud = smoothstep(.0, .16, w1 * .6 + w2 * .4 - base * 1.03);
+        // Камера едет вместе с машинами: дорога за кадр уходит на метр с лишним, и глаз видит не отдельные лужи и зёрна,
+        // а их среднее вдоль пути. Без усреднения каждый кадр блик складывается заново и мерцает
+        if (uRun > 0.) { float w0 = textureLod(grain, vWp.xz * vec2(.0035, .011), 3.5).r; pud = mix(pud, .55 * smoothstep(-.06, .14, w0 - base), uRun); }
         wet = mix(.62, 1., pud);
         vec3 alb = vec3(0.); float gr = 0.;
         for (int i = 0; i < 8; i++) { float o = (float(i) / 7. - .5) * uBlur;
@@ -33,37 +45,35 @@ export function wetRoad(src, tex, U, low) {
           #else
             alb += vec3(1.);
           #endif
-          gr += texture2D(grain, vNormalMapUv + vec2(o * .4, 0.)).r; }
-        alb /= 8.; gr /= 8.;
+          gr += texture2D(grain, vNormalMapUv + vec2(o * .4, 0.), 1.).r; }
+        alb /= 8.; gr = mix(gr / 8., base, uRun * .85);
         diffuseColor.rgb *= alb * (.06 + gr * 1.55) * mix(.8, .26, wet) * under;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.62, .4, gr), .1, pud);')
       .replace('#include <normal_fragment_maps>', `
-        vec3 mapN = vec3(0.); for (int i = 0; i < 4; i++) mapN += texture2D(normalMap, vNormalMapUv + vec2((float(i) / 3. - .5) * uBlur * .4, 0.)).xyz * 2. - 1.;
-        mapN /= 4.; mapN.xy *= normalScale * (1. - .93 * pud); normal = normalize(tbn * mapN);`)
+        vec3 mapN = vec3(0.); for (int i = 0; i < 4; i++) mapN += texture2D(normalMap, vNormalMapUv + vec2((float(i) / 3. - .5) * uBlur * .4, 0.), 1.).xyz * 2. - 1.;
+        mapN /= 4.; float nLen = clamp(length(mapN), .5, 1.); mapN.xy *= normalScale * (1. - .93 * pud) * (1. - .9 * uRun); normal = normalize(tbn * mapN);`)
       .replace('#include <opaque_fragment>', `
         outgoingLight -= reflectedLight.directSpecular;
         vec3 geoV = normalize(vViewPosition); float nv = clamp(dot(geoV, nonPerturbedNormal), 0., 1.);
-        float F = .045 + .955 * pow(1. - nv, 5.), rr = mix(.34, .035, pud) * mix(.16, 1., nearCar);
+        float F = .045 + .955 * pow(1. - nv, 5.), rr = mix(mix(.34, .035, pud), .3, uRun) * mix(.16, 1., nearCar);
         // зеркальный кадр: машины, стена, трибуны. Прожекторов в нём нет, их блики считаются ниже
         vec2 ru = vR.xy / vR.w + mapN.xy * vec2(.02, .05);
         vec3 R = vec3(0.); float ws = 0., jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
         for (int i = -8; i <= 8; i++) { float q = (float(i) + jit) / 8., k = exp(-q * q * 2.6); vec2 o = vec2(sin(float(i) * 2.4) * rr * .016, q * rr * .42);
-          R += min(safe3(textureLod(tRefl, ru + o, rr * 5.).rgb), vec3(30.)) * k; ws += k; }
+          R += min(safe3(textureLod(tRefl, ru + o, rr * 5.).rgb), vec3(mix(12., 6., uRun))) * k; ws += k; }
+        R *= 1. - smoothstep(.4, 2.2, abs(dot(uPl.xyz, vWp) - uPl.w));      // зеркало верно только в своей плоскости, не на вираже вдали
         outgoingLight += R / ws * F * mix(.7, 1., under) * mix(1.15, 1.35, pud);
 
         // блики прожекторов: отражение от шероховатой мокрой поверхности (GGX) с зерном асфальта.
         // Дорожка к зрителю вытягивается сама, как у настоящего фонаря, а в лужах сужается
         vec3 Nw = inverseTransformDirection(normal, viewMatrix), Gw = inverseTransformDirection(nonPerturbedNormal, viewMatrix), Vw = normalize(cameraPosition - vWp), Lsum = vec3(0.);
-        float far = smoothstep(12., 70., length(vViewPosition)), rough = mix(mix(.05, .17, smoothstep(.25, .75, gr)), .022, pud), nV = max(dot(Gw, Vw), .02);
+        float far = smoothstep(12., 70., length(vViewPosition)), rough = mix(mix(.05, .17, smoothstep(.25, .75, gr)), .04, pud), nV = max(dot(Gw, Vw), .02);
         rough = mix(rough, max(rough, .1), far);
+        // рельеф мельче пикселя переходит в шероховатость, иначе отдельные точки вспыхивают при движении камеры
+        vec3 dx = dFdx(normal), dy = dFdy(normal); float var = (1. - nLen) / nLen * (1. - pud) + min(.5 * (dot(dx, dx) + dot(dy, dy)), .03);
+        rough = sqrt(rough * rough + var * .1 + uRun * .003);
         for (int i = 0; i < LAMPS; i++) {
-          vec3 D = uLampP[i].xyz - vWp; float d2 = dot(D, D), dl = sqrt(d2); vec3 Lw = D / dl;
-          float nL = dot(Gw, Lw), face = max(0., dot(-Lw, uLampD[i])); if (nL <= 0. || uLampP[i].w <= 0. || face <= 0.) continue;
-          vec3 Hw = normalize(Lw + Vw); float nH = clamp(dot(Nw, Hw), 0., 1.), vH = clamp(dot(Vw, Hw), 0., 1.);
-          float a = min(rough + .7 / dl, 1.), a2 = a * a, q = nH * nH * (a2 - 1.) + 1., b2 = .1, w = nH * nH * (b2 - 1.) + 1.;   // размер панели добавляется к шероховатости
-          float lobe = a2 / (3.1416 * q * q) + .05 * b2 / (3.1416 * w * w);
-          float vis = .5 / (nL * sqrt(nV * nV * (1. - a2) + a2) + nV * sqrt(nL * nL * (1. - a2) + a2)), fr = .03 + .97 * pow(1. - vH, 5.);
-          float s = lobe * vis * fr * nL * face * uLampP[i].w / d2 * exp(-dl * .006);
+          vec3 Lw; float s = glint(uLampP[i], uLampD[i], .7, 1., rough, Nw, Gw, Vw, nV, Lw);
           if (s < .002) continue;
           for (int k = 0; k < 3; k++) {                    // машина загораживает прожектор
             vec3 o = (uCar[k] * vec4(vWp, 1.)).xyz; if (dot(o, o) > 90.) continue;
@@ -71,8 +81,10 @@ export function wetRoad(src, tex, U, low) {
             vec3 t1 = (vec3(-.98, .12, -1.9) - o) / r, t2 = (vec3(.98, .98, 2.2) - o) / r, lo = min(t1, t2), hi = max(t1, t2);
             float en = max(max(lo.x, lo.y), lo.z), ex = min(min(hi.x, hi.y), hi.z); if (ex > 0.) s *= 1. - smoothstep(-.02, .28, ex - max(en, 0.));
           }
-          Lsum += min(s, 14.) * vec3(.92, 1., 1.16);
+          Lsum += min(s, 6.) * vec3(.92, 1., 1.16);
         }
+        // фары: в зеркальном кадре они тоньше пикселя и мигают, поэтому их блик тоже считается напрямую
+        for (int i = 0; i < 6; i++) { vec3 Lw; Lsum += min(glint(uHeadP[i], uHeadD[i], .1, 1.5, rough, Nw, Gw, Vw, nV, Lw), 5.) * vec3(.86, .95, 1.16); }
         outgoingLight += Lsum * mix(.35, 1., under);
         outgoingLight += glow * (alb * 1.4 + .06);
         #include <opaque_fragment>`)
@@ -84,12 +96,14 @@ export function wetRoad(src, tex, U, low) {
 // Зеркальная камера относительно плоскости полотна под машиной
 export class Mirror {
   constructor(low = false) {
-    this.rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: low ? 0 : 2 });
+    this.rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: low ? 0 : 4 });
     this.cam = new THREE.PerspectiveCamera(); this.M = new THREE.Matrix4();
-    this.U = { tRefl: { value: this.rt.texture }, uRM: { value: this.M }, uBlur: { value: 0 }, uCar: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
+    this.U = { tRefl: { value: this.rt.texture }, uRM: { value: this.M }, uBlur: { value: 0 }, uRun: { value: 0 }, uCar: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] }, uGlow: { value: [new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0), new THREE.Color(0, 0, 0)] },
+      uPl: { value: new THREE.Vector4() }, uHeadP: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uHeadD: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) },
       uLampP: { value: Array.from({ length: LAMPS(low) }, () => new THREE.Vector4()) }, uLampD: { value: Array.from({ length: LAMPS(low) }, () => new THREE.Vector3()) } };
   }
   render(renderer, scene, camera, point, normal, hide) {
+    this.U.uPl.value.set(normal.x, normal.y, normal.z, normal.dot(point));
     const c = this.cam, view = new THREE.Vector3(), cw = camera.position;
     const refl = (v) => v.addScaledVector(normal, -2 * v.dot(normal));
     view.subVectors(cw, point); c.position.copy(refl(view)).add(point);

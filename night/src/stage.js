@@ -152,12 +152,17 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
       const k = H / (2 * Math.tan((camera.fov * Math.PI) / 360)); for (const p of [smoke, flame, bits]) p.mat.uniforms.k.value = k;
       scene.updateMatrixWorld(); camera.updateMatrixWorld(); pcam.updateMatrixWorld();
       post.uv.iVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert(); post.uv.pVP.value.multiplyMatrices(pcam.projectionMatrix, pcam.matrixWorldInverse);
-      post.uv.near.value = camera.near; post.uv.far.value = camera.far; mirror.U.uBlur.value = o.blur;
+      post.uv.near.value = camera.near; post.uv.far.value = camera.far; mirror.U.uBlur.value = o.blur; mirror.U.uRun.value = o.run;
       // тени снимаются при первом проходе, поэтому после снимка окружения (без главной машины) — ещё раз
       if (o.cut || !envRT || (!low && bakes++ % 2 === 0)) { renderer.shadowMap.needsUpdate = true; bake(o.focus.i); }
       renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
       trackAt(s, o.focus.lat, T); const cb = Math.cos(T.bank), sb = Math.sin(T.bank); v0.set(T.x, T.y, T.z); v1.set(-T.nx * sb, cb, -T.nz * sb);
+      cars.forEach((c, i) => { for (const k of [0, 1]) {
+        const n = i * 2 + k; v0.set(k ? 0.66 : -0.66, 0.61, 2.24).applyMatrix4(c.group.matrix); mirror.U.uHeadP.value[n].set(v0.x, v0.y, v0.z, c.wrecked || !c.group.visible ? 0 : 3 * c.head);
+        mirror.U.uHeadD.value[n].setFromMatrixColumn(c.group.matrix, 2).normalize(); } c.dimHead(true); });
+      trackAt(s, o.focus.lat, T); v0.set(T.x, T.y, T.z);
       mirror.render(renderer, scene, camera, v0.clone(), v1.clone(), [world.road, world.apron, world.pit, fx.halo.mesh, ...lampMeshes]);
+      cars.forEach((c) => c.dimHead(false));
       renderer.setRenderTarget(post.main); renderer.clear(); renderer.render(scene, camera);
       post.dof.focus.value = o.dist; post.dof.ap.value = o.ap; post.out.time.value = o.fxTime % 10; post.render(renderer);
     },
