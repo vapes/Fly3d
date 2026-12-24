@@ -24,7 +24,17 @@ html, body { background: #05070c; }
 #timer span { font-size: 15px; line-height: 1.2; margin-top: 4px; }
 #timer.hot { opacity: .9; } #timer.hot #time-ring { stroke: #ff5a3c; } #timer.hot b { color: #ff7d64; }
 .racing #timer, .garage #timer { opacity: 0; visibility: hidden; }
-#next-in { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #ffffff30; font-size: 19px; font-variant-numeric: tabular-nums; }
+/* итог показываем один раз: таблица гонки и список ставок уступают место карточке */
+.over #tower { opacity: 0; } .over #live { display: none; }
+.res-btns { display: flex; gap: 8px; margin-top: 14px; } .res-btns .act { flex: 1; padding: 0 8px; background: #ffffff1f; } .res-btns .act:hover { background: #ffffff33; }
+.res-btns #share { background: var(--flag); color: #221a00; font-weight: 600; } .res-btns #share.ok { background: #1f8a4c; color: #fff; }
+#again, #play2, #tape { display: none; }
+.replay #again, .replay #play2 { display: block; } .replay #share { flex: 1.5; }
+.replay #tape { display: flex; align-items: center; gap: 12px; height: 42px; padding-left: 14px; background: var(--navy); border-radius: 8px; overflow: hidden; font-size: 16px; white-space: nowrap; }
+#play { height: 100%; padding: 0 16px; background: var(--flag); color: #221a00; font-size: 17px; font-weight: 600; }
+.replay .balance-box, .replay #garage2, .replay #history, .replay #next-in { display: none; }
+.replay.over #play { display: none; } .replay.over #tape { padding-right: 14px; }
+#next-in { margin: 12px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; }
 #g-timer { flex: none; margin: 0; padding: 12px 16px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
 #offline { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 18px; border-radius: 8px; background: #a80d16; font-size: 16px; z-index: 7; }
 .controls { width: min(980px, 100%); }
@@ -54,9 +64,10 @@ a { color: inherit; }
 .g-foot { flex: none; display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #ffffff24; }
 .g-foot .act { background: #ffffff17; }
 #g-done { flex: 1; height: 48px; background: var(--flag); color: #221a00; font-size: 20px; font-weight: 700; }
-.stream #top, .stream #panel, .stream .live-btns, .stream #history, .stream #next-in { display: none; }
+.stream #top, .stream #panel, .stream .live-btns, .stream #history, .stream #next-in, .stream .res-btns { display: none; }
 @media (max-width: 760px) {
   .car header small { display: none; }
+  .replay #tape { font-size: 14px; gap: 8px; padding-left: 10px; height: 38px; } #play { padding: 0 12px; font-size: 15px; } .replay .brand { display: none; }
   .swap { width: calc(100% - 12px); margin: 0 6px 8px; font-size: 14px; } .swap small { display: none; }
   .car header { padding: 2px 8px 4px; } .car header b { font-size: 22px; } .car header span { font-size: 16px; }
   #garage-panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 46vh; }

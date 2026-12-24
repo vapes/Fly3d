@@ -4,6 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
   <title>Ночной овал: гонки со ставками</title>
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Ночной овал" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="theme-color" content="#05070c" />
   <link rel="icon" href="../oval/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="../oval/style.css" />
   <link rel="stylesheet" href="style.css" />
@@ -24,6 +29,7 @@
       <span id="balance">0,00</span>
       <button id="reset" class="tiny" hidden>Пополнить</button>
     </div>
+    <div id="tape"><span id="tape-name"></span><button id="play">Играть</button></div>
     <div class="top-btns">
       <button id="rules" class="icon" title="Правила" aria-label="Правила">?</button>
       <button id="sound" class="icon" title="Звук" aria-label="Звук">🔊</button>
@@ -64,7 +70,7 @@
   </div>
 
   <div id="result" hidden>
-    <div class="card"><div id="podium"></div><div id="res-bets"></div><div id="res-total"></div><p id="next-in"></p></div>
+    <div class="card"><div id="podium"></div><div id="res-bets"></div><div id="res-total"></div><div class="res-btns"><button id="share" class="act">Поделиться</button><button id="again" class="act">Ещё раз</button><button id="play2" class="act">Играть</button></div><p id="next-in"></p></div>
   </div>
 
   <div id="rules-modal" hidden>
@@ -78,6 +84,8 @@
         <li>Можно ставить сразу на несколько машин и на обе ставки. Выигрыш = ставка × коэффициент.</li>
         <li>Перед каждой гонкой у машин новые коэффициенты: чем ниже коэффициент, тем вероятнее исход. Внешний вид машины на них не влияет.</li>
         <li>Разбиться могут одна или две машины. Хотя бы одна всегда доезжает.</li>
+        <li>«Поделиться» после гонки копирует ссылку на её повтор. По ней гонку увидит любой, без ваших ставок и баланса.</li>
+        <li>Нажмите на сцену, чтобы развернуть игру на весь экран. На iPhone для этого добавьте игру на экран «Домой».</li>
       </ol>
       <p class="note">Исход выбирает генератор случайных чисел, когда ставки уже закрыты. Средний возврат любой ставки около 96%. Игра на виртуальные кредиты, без реальных денег; баланс и машина хранятся в этом браузере.</p>
       <p class="note">Модель машины: <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept">Car Concept</a>, Eric Chadwick / DGG, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, с изменениями.</p>

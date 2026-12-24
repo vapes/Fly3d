@@ -1,7 +1,11 @@
 // Связь с сервером. Сейчас он работает прямо в странице; чтобы вынести его, укажите адрес — остальная игра не изменится.
 import { createServer } from './server.js';
+import { unpackReplay } from './replay.js';
 
 export const SERVER_URL = '';            // например 'wss://game.example.com/ws'
+
+// Гонка по коду из ссылки: {id, script, cars} или null, если ссылка испорчена. Код самодостаточен, сервер для повтора не нужен
+export const loadReplay = async (code) => unpackReplay(code);
 
 // Местные часы, которые не прыгают при переводе времени на устройстве
 export const clock = () => performance.timeOrigin + performance.now();

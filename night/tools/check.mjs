@@ -3,6 +3,8 @@
 import { clean, face, DEFAULT, HOUSE, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { playRace, FINISH_T } from '../../oval/src/race.js';
+import { unpackReplay, packReplay, VERSION } from '../src/replay.js';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 const fail = (m) => { console.error('ОШИБКА: ' + m); process.exit(1); }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sizes = { paint: PAINTS, light: LIGHTS, finish: FINISH, livery: LIVERY, wing: WINGS, rim: RIMS, glow: GLOWS };
@@ -45,10 +47,13 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   srv.skip(); if (!a.race.cars[0].mine || a.race.cars[0].car.name !== 'Стрела' || a.balance !== 989) fail('гонка со своей машиной'); srv.skip();
   if (a.result.history[0].name !== a.race.cars[a.result.winner].car.name) fail('в истории не тот победитель'); srv.skip(); if (names(a) !== house) fail('машина осталась на следующую гонку');
   // тысяча гонок: деньги сходятся до копейки
-  let staked = 0, paid = 0;
+  let staked = 0, paid = 0, tapes = 0;
   for (let k = 0; k < 1000; k++) {
     const before = a.balance, bets = { ['w' + (k % 3)]: 1.25, ['s' + ((k + 1) % 3)]: 2 }; a.send({ type: 'bets', round: a.round.id, seq: 9, bets }); if (!a.last.ok) fail('ставка не принята');
     srv.skip(); if (!near(a.balance, before - 3.25)) fail('ставка списана неверно'); srv.skip();
+    if (k % 5 === 0) {
+      const tape = unpackReplay(a.result.replay); if (!tape || !same(tape.script, a.race.script) || !same(tape.cars.map((x) => x.car), a.race.cars.map((x) => x.car))) fail('повтор не совпал с гонкой'); tapes++;
+    }
     const o = a.race.script, want = Object.entries(bets).reduce((x, [key, v]) => x + ((key[0] === 'w' ? o.winner === +key[1] : !o.crashed[+key[1]]) ? Math.round(v * a.race.card[key[0] === 'w' ? 'oddsWin' : 'oddsSafe'][+key[1]] * 100) / 100 : 0), 0);
     if (!near(a.result.total, want) || !near(a.balance, before - 3.25 + want)) fail('выплата неверна'); staked += 3.25; paid += want; srv.skip();
   }
@@ -62,5 +67,16 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   a3.send({ type: 'bets', round: a3.round.id, seq: 1, bets: { w0: 5 } });
   time += 5000; const s5 = boot(), a5 = player(s5, 'a'); if (a5.log[0] !== 'hello' || a5.last.bets === undefined) fail('нет приветствия');
   time += 60000; const a6 = player(boot(), 'a'); if (!near(a6.balance, a3.balance)) fail('неразыгранная ставка списана');
+  console.log(`повторы: ${tapes} гонок по ссылке совпали, OK`);
   console.log(`сервер: 1000 гонок, возврат ${((100 * paid) / staked).toFixed(1)}%, сценарий ${(script.length / 1024).toFixed(0)} КБ, OK`);
+}
+
+// ---------- ссылки на повтор: своя машина, испорченные коды и неизменность старых ссылок
+{
+  const car = clean({ name: 'Ёж-2 Ω!', num: '07', paint: 11, light: 5, finish: 2, livery: 3, wing: 0, splitter: false, rim: 4, glow: 6 }), code = packReplay({ id: 123456, seed: 0xffffffff, winner: 2, crashed: [true, false, false], grid: [2, 0, 1], cars: [null, car, null] }), r = unpackReplay(code);
+  if (!r || r.id !== 123456 || !same(r.cars[1].car, car) || !same(r.cars[0].car, HOUSE[0]) || r.script.winner !== 2 || !same(r.script.crashed, [true, false, false])) fail('повтор со своей машиной'); if (code.length > 120 || encodeURIComponent(code) !== code) fail('ссылка длинная или с лишними знаками: ' + code);
+  for (let i = 0; i < code.length; i++) if (unpackReplay(code.slice(0, i)) || unpackReplay(code.slice(0, i) + (code[i] === '1' ? '2' : '1') + code.slice(i + 1))) fail('принята испорченная ссылка');
+  for (const bad of ['', '.', 'x', 'a.b.c.d.e.f.g.h', '.'.repeat(300)]) if (unpackReplay(bad)) fail('принят мусор');
+  const hash = createHash('sha256').update(JSON.stringify(r.script)).digest('hex').slice(0, 12), GOLD = { 1: '8e63b78e16e4' };
+  if (GOLD[VERSION] !== hash) fail(`расчёт гонок изменился (${hash}): старые ссылки покажут другую гонку. Увеличьте VERSION в replay.js и впишите сюда новую сумму`);
 }

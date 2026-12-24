@@ -6,10 +6,11 @@ import { loadTextures } from '../../oval/src/world.js';
 import { Sfx } from '../../oval/src/audio.js';
 import { loadCar } from './car.js';
 import { createStage, poseMatrix, CS, WHEEL_R } from './stage.js';
-import { connect, clock } from './net.js';
+import { connect, clock, loadReplay } from './net.js';
+import { keepAwake, fullscreenOnTap, copy } from './screen.js';
 import { clean, tidy, face, HOUSE, NAME_MAX, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
 
-// ?seed= — повторяемые заезды, ?low — облегчённая графика, ?scale= — чёткость, ?stream — эфир без кнопок
+// ?seed= — повторяемые заезды, ?low — облегчённая графика, ?scale= — чёткость, ?stream — эфир без кнопок, ?replay= — повтор гонки
 const QS = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const LOW = QS.has('low') || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 const FORCED = QS.get('seed'), STREAM = QS.has('stream');
@@ -32,6 +33,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } c
 let state = 'bet';               // bet → lights → race → done
 let round = null, race = null, result = null, balance = 0, history = [], seq = 0;   // последнее, что сообщил сервер
 let bets = {}, slot = null, card, plan = null, grid = [0, 1, 2];
+let tape = null;                 // повтор по ссылке: гонка идёт без сервера, ставок и баланса
 let time = 0, t = 0, wall = 0, evI = 0, slow = 1, resultShown = false;
 const sfx = new Sfx();
 { // гонки идут сами, поэтому до первого нажатия звуки не копим: браузер проиграл бы их потом все разом
@@ -168,6 +170,7 @@ $('reset').onclick = () => { net.send({ type: 'topup' }); sfx.coins(8); };
 // ---------- сколько осталось: до закрытия ставок, до следующей гонки
 let shownSec = null;
 function showTimer() {
+  if (tape) return;
   const until = result ? result.nextAt : race ? race.startAt : round.closesAt, left = Math.max(0, (until - now()) / 1000), sec = Math.ceil(left), key = (result ? 'r' : race ? 'g' : 'b') + sec;
   if (!race) $('time-ring').style.strokeDashoffset = 1 - Math.min(1, left / round.lasts);
   if (key === shownSec) return; shownSec = key;
@@ -282,8 +285,27 @@ function onEvent(e, quiet) {
   if (e.type === 'cross') tagState('s' + e.car, 'won');
 }
 
+// ---------- повтор и ссылка на него
+const pageUrl = (code) => { const u = new URL(location.href); u.search = u.hash = ''; if (code) u.searchParams.set('replay', code); return u.href; };
+function playTape() {
+  race = { id: tape.id, startAt: now() + LIGHTS_S * 1000, script: tape.script, cars: tape.cars }; round = { cars: tape.cars, grid: tape.script.grid }; result = null; bets = {}; slot = null;
+  document.body.classList.add('replay'); $('tape-name').textContent = `Повтор гонки №${tape.id}`; follow();
+}
+let sharing = 0;
+$('share').onclick = async () => {
+  const code = tape ? QS.get('replay') : result?.replay; if (!code) return;
+  const ok = await copy(pageUrl(code)), n = ++sharing; $('share').textContent = ok ? 'Ссылка скопирована' : 'Не удалось скопировать'; $('share').classList.toggle('ok', ok); sfx.click();
+  setTimeout(() => { if (n === sharing) { $('share').textContent = 'Поделиться'; $('share').classList.remove('ok'); } }, 2500);
+};
+$('again').onclick = () => { sfx.click(); playTape(); };
+$('play').onclick = $('play2').onclick = async () => {    // из повтора — в игру
+  if (!tape) return; sfx.click(); paused = true; tape = null; round = race = result = null; window.history.replaceState(null, '', pageUrl()); document.body.classList.remove('replay');
+  await goLive(); paused = HOLD; last = performance.now();
+};
+
 function finish() {
-  resultShown = true; state = 'done';
+  resultShown = true; state = 'done'; bannerT = 0; $('banner').classList.remove('show');
+  $('share').hidden = !(tape || result.replay);
   const o = plan.order;
   $('podium').innerHTML = o.map((i, k) => {
     const c = CARS[i], out = !!plan.wreck[i];
@@ -460,11 +482,13 @@ function updateCamera(dt0) {
 // ================= Кадр =================
 function step(real) {
   const dt0 = Math.min(real, 0.05); time += dt0; let dt = 0;
-  if (HOLD) { vt += real * 1000; net.server.tick(); }
+  if (HOLD) { vt += real * 1000; net?.server.tick(); }
   showTimer();
   if (plan) {
     // время гонки ведём по кадрам и мягко подтягиваем к часам сервера; при большом отставании перескакиваем
-    const aim = (now() - race.startAt) / 1000, was = wall; wall += real; const err = aim - wall; let skip = false;
+    const was = wall; wall += tape ? Math.min(real, 0.1) : real; const aim = tape ? wall : (now() - race.startAt) / 1000;   // повтор ждёт, пока вкладка скрыта
+    if (tape && !result && plan.raceAt(wall) > FINISH_T + 3.4) result = { winner: plan.winner, wins: {}, total: 0 };
+    const err = aim - wall; let skip = false;
     if (Math.abs(err) > 0.25) wall = aim; else wall += err * 0.05;
     if (wall - was > 0.4) skip = true;
     if (state === 'lights') {
@@ -513,10 +537,17 @@ function tick(now) {
 }
 // в ручном режиме сообщения приходят сразу, ещё до того как connect вернёт связь — откладываем их до готовности
 let net = null; const early = []; const deliver = (m) => { if (net) incoming[m.type]?.(m); else early.push(m); };
-net = connect({ onMessage: deliver, onLost: () => offline(true), legacy, seed: FORCED != null ? Number(FORCED) : null, virtual: HOLD ? local : null });
-early.splice(0).forEach(deliver);
-while (!round) await new Promise((ok) => setTimeout(ok, 20));
-if (store.balance != null) { delete store.balance; delete store.pending; delete store.history; } save();   // баланс уже у сервера
+async function goLive() {
+  net = connect({ onMessage: deliver, onLost: () => offline(true), legacy, seed: FORCED != null ? Number(FORCED) : null, virtual: HOLD ? local : null });
+  early.splice(0).forEach(deliver);
+  while (!round) await new Promise((ok) => setTimeout(ok, 20));
+}
+if (QS.has('replay')) tape = await loadReplay(QS.get('replay'));
+if (tape) playTape(); else {
+  await goLive(); if (QS.has('replay')) { window.history.replaceState(null, '', pageUrl()); banner('Ссылка на повтор повреждена или устарела', 'bad', 5); }
+}
+keepAwake(); if (!STREAM) fullscreenOnTap();
+if (!tape && store.balance != null) { delete store.balance; delete store.pending; delete store.history; } save();   // баланс уже у сервера
 paused = HOLD; draw(0.016); $('loading').remove(); requestAnimationFrame(tick);
 
 // Для проверок (?hold): время идёт только когда его двигают

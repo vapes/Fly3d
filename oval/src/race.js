@@ -10,12 +10,16 @@ export const CAR_L = 5.1, CAR_W = 2.0;
 const LAT_MIN = -5.5, LAT_MAX = 3.5;
 const SLIDE = 1.35;                        // постоянная торможения разбитой машины
 
-const S = (t) => V * (t - TAU_START * (1 - Math.exp(-t / TAU_START)));
+// Свои синус и экспонента: только + и ×, поэтому одно зерно даёт одну и ту же гонку в любом браузере (от этого зависят ссылки на повтор)
+const TAU = 2 * Math.PI;
+const sin = (x) => { x -= TAU * Math.round(x / TAU); const q = x * x; let a = x, r = x; for (let k = 2; k < 26; k += 2) { a *= -q / (k * (k + 1)); r += a; } return r; };
+const exp = (x) => { const y = x / 1024; let a = 1, r = 1; for (let k = 1; k < 9; k++) { a *= y / k; r += a; } for (let k = 0; k < 10; k++) r *= r; return r; };
+const S = (t) => V * (t - TAU_START * (1 - exp(-t / TAU_START)));
 export const FINISH_T = (() => { let a = 0, b = 200; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (S(m) < TOTAL) a = m; else b = m; } return b; })();
 export const END_T = FINISH_T + 14;
 
 const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-const outCubic = (x) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
+const outCubic = (x) => { const u = 1 - Math.min(1, Math.max(0, x)); return 1 - u * u * u; };
 
 // Стартовая решётка: место → [отставание, ряд]
 export const GRID = [[-7, -3.6], [-14, 2.4], [-21, -3.6]];
@@ -83,7 +87,7 @@ function attempt(outcome, r, grid) {
         if (i === winner && !b.stop && b.v === 0) b.stop = t;
       }
       const go = Math.min(1, t / 6);
-      const target = t > FINISH_T ? L[i] : (wob[i].c + wob[i].a * Math.sin(t * wob[i].f * 6.28 + wob[i].p)) * go + GRID[place[i]][1] * (1 - go);
+      const target = t > FINISH_T ? L[i] : (wob[i].c + wob[i].a * sin(t * wob[i].f * 6.28 + wob[i].p)) * go + GRID[place[i]][1] * (1 - go);
       L[i] += Math.max(-1.6 * DT, Math.min(1.6 * DT, target - L[i]));
     }
     // --- рядом идущие машины расходятся по рядам
@@ -223,9 +227,9 @@ const BOUNCE = [[0.95, 2.7], [0.65, 1.2], [0.42, 0.45]];     // длительн
 // Положение разбитой машины через x секунд после потери управления
 export function wreckPose(w, x) {
   const h = w.hit, up = w.side > 0;
-  const out = { s: w.s0 + w.v0 * SLIDE * (1 - Math.exp(-x / SLIDE)), v: w.v0 * Math.exp(-x / SLIDE), h: 0 };
+  const out = { s: w.s0 + w.v0 * SLIDE * (1 - exp(-x / SLIDE)), v: w.v0 * exp(-x / SLIDE), h: 0 };
   const edge = up ? 6.9 : -12;
-  if (x < h) out.lat = w.l0 + (edge - w.l0) * (x / h) ** 1.5;
+  if (x < h) out.lat = w.l0 + (edge - w.l0) * (x / h) * Math.sqrt(x / h);
   else if (up) out.lat = edge + (w.rest - edge) * smooth((x - 1.75) / 2.7);       // от стены скатывается вниз, на траву
   else out.lat = edge + (w.rest - edge) * outCubic((x - h) / 2.6);
   const u = Math.max(0, x - h);
