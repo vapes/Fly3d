@@ -32,11 +32,11 @@ export function wetRoad(src, tex, U, low) {
         // лужи: крупный шум из той же карты зерна, сильно растянутой вдоль трассы
         float w1 = textureLod(grain, vWp.xz * vec2(.0035, .011), 1.).r, w2 = textureLod(grain, vWp.zx * vec2(.041, .017) + .37, 2.).r;
         float base = textureLod(grain, vec2(.5), 12.).r;
-        pud = smoothstep(.0, .16, w1 * .6 + w2 * .4 - base * 1.03);
+        pud = .6 * smoothstep(.05, .2, w1 * .6 + w2 * .4 - base * 1.03);      // влажный асфальт: луж мало, и они неглубокие
         // Камера едет вместе с машинами: дорога за кадр уходит на метр с лишним, и глаз видит не отдельные лужи и зёрна,
         // а их среднее вдоль пути. Без усреднения каждый кадр блик складывается заново и мерцает
-        if (uRun > 0.) { float w0 = textureLod(grain, vWp.xz * vec2(.0035, .011), 3.5).r; pud = mix(pud, .55 * smoothstep(-.06, .14, w0 - base), uRun); }
-        wet = mix(.62, 1., pud);
+        if (uRun > 0.) { float w0 = textureLod(grain, vWp.xz * vec2(.0035, .011), 3.5).r; pud = mix(pud, .2 * smoothstep(-.02, .16, w0 - base), uRun); }
+        wet = mix(.36, 1., pud);
         vec3 alb = vec3(0.); float gr = 0.;
         for (int i = 0; i < 8; i++) { float o = (float(i) / 7. - .5) * uBlur;
           
@@ -55,20 +55,20 @@ export function wetRoad(src, tex, U, low) {
       .replace('#include <opaque_fragment>', `
         outgoingLight -= reflectedLight.directSpecular;
         vec3 geoV = normalize(vViewPosition); float nv = clamp(dot(geoV, nonPerturbedNormal), 0., 1.);
-        float F = .045 + .955 * pow(1. - nv, 5.), rr = mix(mix(.34, .035, pud), .3, uRun) * mix(.16, 1., nearCar);
+        float F = .045 + .955 * pow(1. - nv, 5.), rr = mix(mix(.6, .06, pud), .55, uRun) * mix(.16, 1., nearCar);
         // зеркальный кадр: машины, стена, трибуны. Прожекторов в нём нет, их блики считаются ниже
         vec2 ru = vR.xy / vR.w + mapN.xy * vec2(.02, .05);
         vec3 R = vec3(0.); float ws = 0., jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5;
         for (int i = -8; i <= 8; i++) { float q = (float(i) + jit) / 8., k = exp(-q * q * 2.6); vec2 o = vec2(sin(float(i) * 2.4) * rr * .016, q * rr * .42);
           R += min(safe3(textureLod(tRefl, ru + o, rr * 5.).rgb), vec3(mix(12., 6., uRun))) * k; ws += k; }
         R *= 1. - smoothstep(.4, 2.2, abs(dot(uPl.xyz, vWp) - uPl.w));      // зеркало верно только в своей плоскости, не на вираже вдали
-        outgoingLight += R / ws * F * mix(.7, 1., under) * mix(1.15, 1.35, pud);
+        outgoingLight += R / ws * F * mix(.7, 1., under) * mix(.42, 1.2, pud);
 
         // блики прожекторов: отражение от шероховатой мокрой поверхности (GGX) с зерном асфальта.
         // Дорожка к зрителю вытягивается сама, как у настоящего фонаря, а в лужах сужается
         vec3 Nw = inverseTransformDirection(normal, viewMatrix), Gw = inverseTransformDirection(nonPerturbedNormal, viewMatrix), Vw = normalize(cameraPosition - vWp), Lsum = vec3(0.);
-        float far = smoothstep(12., 70., length(vViewPosition)), rough = mix(mix(.05, .17, smoothstep(.25, .75, gr)), .04, pud), nV = max(dot(Gw, Vw), .02);
-        rough = mix(rough, max(rough, .1), far);
+        float far = smoothstep(12., 70., length(vViewPosition)), rough = mix(mix(.13, .27, smoothstep(.25, .75, gr)), .05, pud), nV = max(dot(Gw, Vw), .02);
+        rough = mix(rough, max(rough, .17), far);
         // рельеф мельче пикселя переходит в шероховатость, иначе отдельные точки вспыхивают при движении камеры
         vec3 dx = dFdx(normal), dy = dFdy(normal); float var = (1. - nLen) / nLen * (1. - pud) + min(.5 * (dot(dx, dx) + dot(dy, dy)), .03);
         rough = sqrt(rough * rough + var * .1 + uRun * .003);
@@ -85,7 +85,7 @@ export function wetRoad(src, tex, U, low) {
         }
         // фары: в зеркальном кадре они тоньше пикселя и мигают, поэтому их блик тоже считается напрямую
         for (int i = 0; i < 6; i++) { vec3 Lw; Lsum += min(glint(uHeadP[i], uHeadD[i], .1, 1.5, rough, Nw, Gw, Vw, nV, Lw), 5.) * vec3(.86, .95, 1.16); }
-        outgoingLight += Lsum * mix(.35, 1., under);
+        outgoingLight += Lsum * mix(.35, 1., under) * mix(.6, 1., pud);
         outgoingLight += glow * (alb * 1.4 + .06);
         #include <opaque_fragment>`)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 0.;');      // альфа 0 = полотно: его смаз делает этот материал
