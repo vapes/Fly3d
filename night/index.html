@@ -35,6 +35,11 @@
   <div id="banner" role="status"></div>
   <div id="lights"><i></i><i></i><i></i></div>
 
+  <div id="timer" role="timer" aria-label="До закрытия ставок">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="45" /><circle id="time-ring" cx="50" cy="50" r="45" pathLength="1" /></svg>
+    <b id="time-left">20</b><span id="time-label"></span>
+  </div>
+
   <footer id="panel">
     <div id="cards"></div>
     <div class="controls">
@@ -43,7 +48,6 @@
       <button id="clear" class="act">Сбросить</button>
       <button id="repeat" class="act">Повторить</button>
       <div class="stake-total"><span class="lbl">Ставка</span><b id="stake">0,00</b></div>
-      <div id="timer" role="timer"><span id="time-label">Ставки закроются через</span><b><span id="time-left">20</span> с</b><i id="time-bar"></i></div>
     </div>
   </footer>
 

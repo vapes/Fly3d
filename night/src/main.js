@@ -151,10 +151,10 @@ $('reset').onclick = () => { net.send({ type: 'topup' }); sfx.coins(8); };
 let shownSec = null;
 function showTimer() {
   const until = result ? result.nextAt : race ? race.startAt : round.closesAt, left = Math.max(0, (until - now()) / 1000), sec = Math.ceil(left), key = (result ? 'r' : race ? 'g' : 'b') + sec;
-  $('time-bar').style.transform = `scaleX(${race ? 0 : Math.min(1, left / round.lasts)})`;
+  if (!race) $('time-ring').style.strokeDashoffset = 1 - Math.min(1, left / round.lasts);
   if (key === shownSec) return; shownSec = key;
   const hot = !race && sec <= 5; $('timer').classList.toggle('hot', hot);
-  $('time-left').textContent = sec; $('time-label').textContent = innerWidth < 760 ? (hot && !total() ? 'Старт без ставки' : 'До старта') : hot && !total() ? 'Гонка без вашей ставки через' : 'Ставки закроются через';
+  if (!race) { $('time-left').textContent = sec; $('time-label').textContent = total() ? 'до старта' : hot ? 'старт без ставки' : 'ваши ставки'; $('timer').style.setProperty('--panel', STREAM ? '0px' : $('panel').offsetHeight + 'px'); if (hot) $('time-left').animate?.([{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 350, easing: 'ease-out' }); }
   $('next-in').textContent = `Следующие ставки через ${sec} с`;
   $('g-timer').textContent = result ? `Следующие ставки через ${sec} с` : race ? 'Гонка идёт. Изменения выйдут на старт в следующей' : `Ставки закроются через ${sec} с`;
   if (hot && !garage && sec > 0) sfx.click();
