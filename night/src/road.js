@@ -43,7 +43,7 @@ export function wetRoad(src, tex, U) {
         vec3 R = vec3(0.); float ws = 0.;
         // след блика на мокром асфальте вытянут к зрителю
         for (int i = -7; i <= 7; i++) { float q = float(i) / 7., k = exp(-q * q * 2.6); vec2 o = vec2(sin(float(i) * 2.4) * rr * .022, q * rr * .34);
-          R += min(textureLod(tRefl, ru + o, L).rgb, vec3(60.)) * k; ws += k; }
+          R += min(safe3(textureLod(tRefl, ru + o, L).rgb), vec3(60.)) * k; ws += k; }
         R /= ws;
         outgoingLight += R * F * mix(.45, 1., under) * mix(1.15, 1.35, pud);
         #include <opaque_fragment>`);
@@ -53,8 +53,8 @@ export function wetRoad(src, tex, U) {
 
 // Зеркальная камера относительно плоскости полотна под машиной
 export class Mirror {
-  constructor() {
-    this.rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 2 });
+  constructor(low = false) {
+    this.rt = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: low ? 0 : 2 });
     this.cam = new THREE.PerspectiveCamera(); this.M = new THREE.Matrix4();
     this.U = { tRefl: { value: this.rt.texture }, uRM: { value: this.M }, uBlur: { value: 0 }, uCar: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] } };
   }

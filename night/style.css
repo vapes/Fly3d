@@ -12,3 +12,5 @@ html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden; fon
 #credit { position: fixed; right: max(16px, env(safe-area-inset-right)); top: 12px; margin: 0; max-width: 60vw; text-align: right; font-size: 12px; color: rgba(223, 230, 242, .6); }
 #credit a { color: inherit; }
 .clean #shots, .clean #credit { display: none; }
+#fault { position: fixed; inset: 30% 16px auto; margin: 0 auto; max-width: 560px; padding: 16px; border-radius: 4px; background: #1a2338; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+#fault[hidden] { display: none; }

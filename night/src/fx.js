@@ -16,18 +16,18 @@ function quads(max, vs, fs, blend, order) {
 }
 const ADD = { blending: THREE.AdditiveBlending }, PRE = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
 
-export function createFx(tex) {
+export function createFx(tex, low = false) {
   const spray = quads(1400, quadVS('m.xyz *= 1. - min(.5, aP.w * .5 / length(m.xyz)); float c = cos(aV.x), s = sin(aV.x); m.xy += mat2(c, s, -s, c) * position.xy * aP.w;'),
     `precision highp float; varying vec2 vQ; varying vec4 vC; varying float vK; uniform sampler2D puff;
-     void main(){ vec2 o = vec2(mod(vK, 2.), floor(vK / 2.)) * .5; float a = texture2D(puff, (vQ * .5 + .5) * .5 + o).a * vC.a * smoothstep(1., .55, length(vQ)); gl_FragColor = vec4(vC.rgb * a, a * .55); }`, PRE, 20);
+     void main(){ vec2 o = vec2(mod(vK, 2.), floor(vK / 2.)) * .5; float a = texture2D(puff, (vQ * .5 + .5) * .5 + o).a * vC.a * (1. - smoothstep(.55, 1., length(vQ))); gl_FragColor = vec4(vC.rgb * a, a * .55); }`, PRE, 20);
   spray.uniforms.puff.value = tex.puff;
   // искра — полоска вдоль скорости, повёрнутая к камере
-  const sparks = quads(700, quadVS('vec3 v = mat3(viewMatrix) * aV.xyz; vec3 s = normalize(cross(v, m.xyz) + 1e-5); vC.rgb *= smoothstep(2.5, 6., -m.z); m.xyz += v * position.x + s * position.y * aP.w;'),
-    'precision highp float; varying vec2 vQ; varying vec4 vC; void main(){ float a = (1. - vQ.y * vQ.y) * smoothstep(-1., .8, vQ.x) * smoothstep(1., .8, vQ.x); gl_FragColor = vec4(vC.rgb * a * vC.a, a); }', ADD, 21);
+  const sparks = quads(700, quadVS('vec3 v = mat3(viewMatrix) * aV.xyz; vec3 s = normalize(cross(v, m.xyz) + vec3(1e-5, 2e-5, 0.)); vC.rgb *= smoothstep(2.5, 6., -m.z); m.xyz += v * position.x + s * position.y * aP.w;'),
+    'precision highp float; varying vec2 vQ; varying vec4 vC; void main(){ float a = (1. - vQ.y * vQ.y) * smoothstep(-1., .8, vQ.x) * (1. - smoothstep(.8, 1., vQ.x)); gl_FragColor = vec4(vC.rgb * a * vC.a, a); }', ADD, 21);
   const halo = quads(200, quadVS('m.xyz *= 1. - min(.02, 1.2 / length(m.xyz)); m.xy += position.xy * aP.w;'),
     'precision highp float; varying vec2 vQ; varying vec4 vC; void main(){ float r = length(vQ), a = pow(max(0., 1. - r), 3.) + .5 * exp(-r * r * 90.); gl_FragColor = vec4(vC.rgb * a, 1.); }', ADD, 22);
   const group = new THREE.Group(); group.add(spray.mesh, sparks.mesh, halo.mesh);
-  const N = 230, S = 150, r = rng(77), R = Array.from({ length: 1000 }, () => [r(), r(), r(), r(), r()]);
+  const N = low ? 90 : 230, S = low ? 70 : 150, r = rng(77), R = Array.from({ length: 1000 }, () => [r(), r(), r(), r(), r()]);
   return {
     group, spray, sparks, halo,
     // cars: [{ at(time) → {p: Vector3, f: Vector3, n: Vector3}, v }]

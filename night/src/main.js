@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './safe.js';
 import { trackAt, IN, OUT, R, LINE_X } from '../../oval/src/track.js';
 import { createWorld, loadTextures } from '../../oval/src/world.js';
 import { loadCar, createCar, WHEEL_R } from './car.js';
@@ -8,7 +9,7 @@ import { createFx } from './fx.js';
 
 // ?shot=0…3 — камера, ?t=1.2 — застывший кадр, ?clean — без кнопок, ?scale=1 — чёткость
 const QS = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
-const STILL = QS.has('t'), PHONE = /iPhone|iPad|Android/i.test(navigator.userAgent), SCALE = Number(QS.get('scale')) || Math.min(devicePixelRatio, PHONE ? 1 : 1.5);
+const STILL = QS.has('t'), PHONE = QS.has('low') || /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)), SCALE = Number(QS.get('scale')) || Math.min(devicePixelRatio, PHONE ? 1 : 1.5);
 if (QS.has('clean')) document.body.classList.add('clean');
 const fail = (e) => { $('loading').textContent = 'Не удалось загрузить сцену. Обновите страницу.'; throw e; };
 const [tex, model] = await Promise.all([loadTextures(), loadCar(), ...['700 40px Oswald', 'italic 700 40px Oswald'].map((f) => document.fonts.load(f, 'ОВАЛ 7').catch(() => {}))]).catch(fail);
@@ -16,6 +17,10 @@ const [tex, model] = await Promise.all([loadTextures(), loadCar(), ...['700 40px
 const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(1); renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false;
+// Сбой видеочипа показываем текстом, а не чёрным экраном
+const report = (s) => { const e = $('fault'); e.hidden = false; e.textContent = s; };
+renderer.debug.onShaderError = (gl, prog, vs, fs) => { const log = [gl.getProgramInfoLog(prog), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)].filter(Boolean).join(' ').slice(0, 400); console.error(log); report('Видеокарта не приняла шейдер. Пришлите снимок экрана: ' + log); };
+renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); report('Видеокарте не хватило памяти на эту сцену. Обновите страницу или откройте на компьютере.'); });
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, 1, 0.12, 1400);
 scene.fog = new THREE.FogExp2(0x141d30, 0.0042);
 
@@ -27,7 +32,7 @@ world.root.traverse((o) => { if (o.isMesh && o.material.map === tex.trees) o.mat
 world.root.traverse((o) => { if (o.isMesh && o.material.isMeshStandardMaterial && o.material.color.getHex() === 0x18232c) { o.material.emissive.set(0xffb878); o.material.emissiveIntensity = 0.5; } });   // в ложах горит свет
 world.crowdM.emissiveIntensity = 0.16;
 world.lampM.emissive.set(0xdce8ff); world.lampM.emissiveIntensity = 40;
-const mirror = new Mirror();
+const mirror = new Mirror(PHONE);
 world.road.material = wetRoad(world.road.material, tex, mirror.U); world.apron.material = wetRoad(world.apron.material, tex, mirror.U); world.pit.material = world.apron.material;
 
 // вечернее небо: полоса заката у горизонта, облака с дневной панорамы, подсвеченные снизу
@@ -35,7 +40,7 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(850, 48, 24), new THREE.Shad
   side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: { map: { value: tex.sky } },
   vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position.z = gl_Position.w * .99999; }',
   fragmentShader: `precision highp float; varying vec3 d; uniform sampler2D map;
-    void main(){ vec3 v = normalize(d); float h = max(v.y, 0.), az = dot(normalize(v.xz), normalize(vec2(-1., .55))) * .5 + .5;
+    void main(){ vec3 v = normalize(d); float h = max(v.y, 0.), az = clamp(dot(v.xz / max(length(v.xz), 1e-4), vec2(-.8762, .4819)) * .5 + .5, 0., 1.);
       vec3 p = texture2D(map, vec2(atan(v.z, v.x) * .15915494 + .5, clamp(asin(h) * .63661977, .002, .998))).rgb; float cl = smoothstep(.35, .95, p.r);
       vec3 c = mix(vec3(.030, .050, .105), vec3(.004, .008, .022), smoothstep(0., .55, h));
       float g = exp(-h * 7.) * pow(az, 2.2);
@@ -62,7 +67,7 @@ const RZ = R + 21 + 17 * 1.15 * 0.19 - 0.9, RY = 21.6, fixtures = [];
 scene.add(new THREE.HemisphereLight(0x51689c, 0x1c1a1c, 0.55));
 const spot = (color, I, ang, size) => { const l = new THREE.SpotLight(color, I, 0, ang, 0.7, 2); if (size) { l.castShadow = true; l.shadow.mapSize.set(size, size); l.shadow.camera.near = 6; l.shadow.camera.far = 110; l.shadow.bias = -0.0004; l.shadow.normalBias = 0.03; l.shadow.radius = 2.2; } scene.add(l, l.target); return l; };
 const SM = PHONE ? 1024 : 4096;
-const roofL = [spot(0xe6eeff, 3400, 0.85, SM), spot(0xe6eeff, 3400, 0.85, SM)], mast = spot(0xffdcae, 3800, 0.75, SM);
+const roofL = [spot(0xe6eeff, 3400, 0.85, SM), spot(0xe6eeff, 3400, 0.85, PHONE ? 0 : SM)], mast = spot(0xffdcae, 3800, 0.75, SM);
 const head = spot(0xdce8ff, 320, 0.42, 0);
 
 // ================= Машины =================
@@ -103,11 +108,11 @@ function placeCamera(cam, t) {
 }
 
 // ================= Кадр =================
-const fx = createFx(tex); scene.add(fx.group);
-const post = createPost(cars.length, PHONE ? 2 : 4), pcam = camera.clone(), M = new THREE.Matrix4(), N3 = new THREE.Vector3(), P3 = new THREE.Vector3(), HL = new THREE.Vector3();
+const fx = createFx(tex, PHONE); scene.add(fx.group);
+const post = createPost(cars.length, PHONE ? 2 : 4, PHONE), pcam = camera.clone(), M = new THREE.Matrix4(), N3 = new THREE.Vector3(), P3 = new THREE.Vector3(), HL = new THREE.Vector3();
 post.uv.wheels.value = cars[0].wheels.map((w) => w.getWorldPosition(new THREE.Vector3()));
 const cubeRT = new THREE.WebGLCubeRenderTarget(PHONE ? 128 : 512, { type: THREE.HalfFloatType }), cube = new THREE.CubeCamera(0.4, 900, cubeRT), pmrem = new THREE.PMREMGenerator(renderer);
-scene.add(cube); let envRT = null, W = 0, H = 0, frameN = 0;
+scene.add(cube); let envRT = null, W = 0, H = 0, envShot = -1;
 
 function bakeEnv() {                                     // отражения на лаке: стадион, лампы и соседи вокруг красной машины
   cars[0].group.visible = false; fx.group.visible = false;
@@ -140,7 +145,7 @@ function halos() {
 
 function resize() {
   const w = Math.max(2, Math.round(innerWidth * SCALE)), h = Math.max(2, Math.round(innerHeight * SCALE)); if (w === W && h === H) return;
-  W = w; H = h; renderer.setSize(W, H, false); post.setSize(W, H); mirror.rt.setSize(W >> 1, H >> 1); camera.aspect = pcam.aspect = W / H;
+  W = w; H = h; renderer.setSize(W, H, false); post.setSize(W, H); mirror.rt.setSize(PHONE ? W / 3 | 0 : W >> 1, PHONE ? H / 3 | 0 : H >> 1); camera.aspect = pcam.aspect = W / H;
 }
 
 function frame(t) {
@@ -159,7 +164,7 @@ function frame(t) {
   const p = P3.setFromMatrixPosition(cars[0].group.matrix), n = N3.setFromMatrixColumn(cars[0].group.matrix, 1);
   post.uv.roadP.value.set(n.x, n.y, n.z, -n.dot(p)); mirror.U.uBlur.value = V * SHUTTER;
   renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
-  if (frameN++ % (PHONE ? 6 : 1) === 0) bakeEnv();
+  if (PHONE ? envShot !== si : true) { envShot = si; bakeEnv(); }
   renderer.shadowMap.needsUpdate = true;                  // снимок окружения делался без красной машины — тени заново
   mirror.render(renderer, scene, camera, p, n, [world.road, world.apron, world.pit]);
   renderer.setRenderTarget(post.main); renderer.clear(); renderer.render(scene, camera);
@@ -182,4 +187,4 @@ if (STILL) { frame(cur); addEventListener('resize', () => frame(cur)); } else {
   requestAnimationFrame(loop);
 }
 $('loading').remove();
-window.__night = { frame, pick, renderer, post, get info() { return renderer.info.render; }, ready: true };
+window.__night = { frame, scene, cars, pick, renderer, post, get info() { return renderer.info.render; }, ready: true };
