@@ -11,14 +11,18 @@ import { createFx } from './fx.js';
 
 export const CS = 0.93, C0 = 0.55;                       // размер машины относительно модели; высота центра кузова
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), T = {}, v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), m0 = new THREE.Matrix4();
-const AY = new THREE.Vector3(0, 1, 0), AZ = new THREE.Vector3(0, 0, 1);
+const AZ = new THREE.Vector3(0, 0, 1);
 
 // поза из сценария гонки → матрица машины
 export function poseMatrix(p, out) {
-  trackAt(p.s, p.lat, T);
-  const cb = Math.cos(T.bank), sb = Math.sin(T.bank), roll = p.roll || 0;
-  Z.set(T.fx, 0, T.fz); X.set(-T.nx * cb, -sb, -T.nz * cb); Y.crossVectors(Z, X);
-  q0.setFromRotationMatrix(m0.makeBasis(X, Y, Z)).multiply(q1.setFromAxisAngle(AY, p.yaw || 0)).multiply(q1.setFromAxisAngle(AZ, roll));
+  // Машина стоит на четырёх колёсах: высоту и наклон задают точки опоры, а не одна точка под центром.
+  // Иначе на стыке полотна с плоской обочиной она рывком меняет наклон
+  const yaw = p.yaw || 0, cy = Math.cos(yaw), sy = Math.sin(yaw), roll = p.roll || 0, a = 1.4 * CS, b = 0.98 * CS;
+  const y = (ds, dl) => trackAt(p.s + ds, p.lat + dl, T).y, hf = y(a * cy, -a * sy), hb = y(-a * cy, a * sy), hl = y(-b * sy, -b * cy), hr = y(b * sy, b * cy);
+  trackAt(p.s, p.lat, T); T.y = (hf + hb + hl + hr) / 4;
+  Z.set(T.fx * cy - T.nx * sy, (hf - hb) / (2 * a), T.fz * cy - T.nz * sy).normalize(); X.set(-T.nx * cy - T.fx * sy, (hl - hr) / (2 * b), -T.nz * cy - T.fz * sy);
+  Y.crossVectors(Z, X).normalize(); X.crossVectors(Y, Z);
+  q0.setFromRotationMatrix(m0.makeBasis(X, Y, Z)).multiply(q1.setFromAxisAngle(AZ, roll));
   const lift = CS * Math.max(C0, C0 * Math.abs(Math.cos(roll)) + 0.98 * Math.abs(Math.sin(roll)));
   v0.set(T.x, T.y + (p.h || 0), T.z).addScaledVector(Y, lift);
   return out.compose(v0, q0, v1.setScalar(CS)).multiply(m0.makeTranslation(0, -C0, 0));

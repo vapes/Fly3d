@@ -146,11 +146,12 @@ function attempt(outcome, r, grid) {
     t = Math.max(0, Math.min(END_T - DT, t));
     const w = wreck[i];
     out.roll = 0; out.h = 0; out.yaw = 0; out.wreck = false; out.slip = 0; out.donut = 0;
-    if (w && t >= w.t) { Object.assign(out, wreckPose(w, t - w.t)); out.wreck = true; return out; }
+    if (w && t >= w.t) { Object.assign(out, wreckPose(w, t - w.t)); out.wreck = true; out.turn = 0; out.cs = out.s; out.cl = out.lat; return out; }
     const x = t / DT, f = Math.floor(x), u = x - f;
     const S0 = s[i][f], S1 = s[i][f + 1], l0 = lat[i][f], l1 = lat[i][f + 1];
     // соседний кадр уже может быть аварийным — путь там непрерывен, интерполяция годится
     out.s = S0 + (S1 - S0) * u; out.lat = l0 + (l1 - l0) * u; out.v = (S1 - S0) / DT;
+    out.turn = 0; out.cs = out.s; out.cl = out.lat;
     out.yaw = -Math.atan2((l1 - l0) / DT, Math.max(12, out.v)) * 1.4;
     for (const e of slips) if (e.car === i) {
       const k = (t - e.t) / 1.5;
@@ -158,6 +159,7 @@ function attempt(outcome, r, grid) {
     }
     if (i === winner && t > plan.stop) {       // победные «пончики»
       const y = Math.min(t - plan.stop, 7), a = 2.6 * (y < 0.8 ? (y * y) / 1.6 : y < 6 ? y - 0.4 : 5.6 + 0.5 * (1 - (7 - y) ** 2));
+      out.turn = a; out.cl = out.lat - 3 * smooth(y / 1.6);        // cs, cl — центр круга: за ним, а не за машиной, следит камера
       out.lat += -3 + 3 * Math.cos(a); out.s += 3 * Math.sin(a); out.yaw += a + 0.45 * smooth(y / 0.8);
       out.donut = y < 7 ? smooth(y / 0.8) * smooth(7 - y) : 0;
     }

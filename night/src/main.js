@@ -320,8 +320,8 @@ function groundAt(p) {
 const cp = new THREE.Vector3(), ct = new THREE.Vector3(), lastP = new THREE.Vector3(), lastQ = new THREE.Quaternion();
 const mats = [0, 1, 2].map(() => new THREE.Matrix4()), prev = mats.map((m) => m.clone()), spin = [0, 0, 0], tmp = {};
 const SHUTTER = 1 / 170;                                 // выдержка в секундах гонки: от неё зависит смаз
-let shot = null, shake = 0, cutI = 0, cutNow = true, autoT = 0, shotKey = '', W = 1, H = 1, narrow = false;
-const gridPose = (i, o) => { const [s, lat] = GRID[grid.indexOf(i)]; return Object.assign(o, { s, lat, yaw: 0, roll: 0, h: 0, v: 0, slip: 0, donut: 0, wreck: false }); };
+let offX = 0, offY = 0, shot = null, shake = 0, cutI = 0, cutNow = true, autoT = 0, shotKey = '', W = 1, H = 1, narrow = false;
+const gridPose = (i, o) => { const [s, lat] = GRID[grid.indexOf(i)]; return Object.assign(o, { s, lat, yaw: 0, roll: 0, h: 0, v: 0, slip: 0, donut: 0, turn: 0, cs: s, cl: lat, wreck: false }); };
 const sample = (i, x, o = {}) => (plan && x > 0 ? plan.sample(i, x, o) : gridPose(i, o));
 const fxCars = [0, 1, 2].map((i) => ({ sparks: i !== 1, at(x) { const p = sample(i, x, tmp); trackAt(p.s, p.lat, T2); return { p: new THREE.Vector3(T2.x, T2.y, T2.z), f: new THREE.Vector3(T2.fx, 0, T2.fz), n: new THREE.Vector3(T2.nx, 0, T2.nz), v: p.v, on: x > 0 && !p.wreck && !p.donut }; } }));
 function placeCars(dt, sh) {
@@ -332,10 +332,11 @@ function placeCars(dt, sh) {
     p.pos.set(0, 0.55, 0).applyMatrix4(mats[i]); p.fwd.setFromMatrixColumn(mats[i], 2).normalize();
     if (had && dt > 0) p.vel.subVectors(p.pos, had).divideScalar(dt); else p.vel.set(0, 0, 0);
     if (p.vel.length() > 200) p.vel.set(0, 0, 0);
-    const w = p.donut ? 60 : p.v / (WHEEL_R * CS); spin[i] = Math.min(0.5, w * sh * 0.5);
-    trackAt(p.s, p.lat, T); const steer = p.wreck ? 0.35 : -p.yaw * 0.9 + (T.bank > 0.25 ? 0.05 : 0);
-    c.wheels.forEach((o, k) => { o.rotation.order = 'YXZ'; o.rotation.x = (o.rotation.x + w * dt) % 6.28318; if (k < 2) o.rotation.y = steer; });
+    const don = p.wreck ? 0 : p.donut, wf = (p.v + 7.8 * don) / (WHEEL_R * CS), w = p.v / (WHEEL_R * CS) + 60 * don; spin[i] = Math.min(0.5, w * sh * 0.5);
+    trackAt(p.s, p.lat, T); const steer = p.wreck ? 0.35 : -(p.yaw - p.turn) * 0.9 + (T.bank > 0.25 ? 0.05 : 0);
+    c.wheels.forEach((o, k) => { o.rotation.order = 'YXZ'; o.rotation.x = (o.rotation.x + (k < 2 ? wf : w) * dt) % 6.28318; if (k < 2) o.rotation.y = steer; });
     c.body.rotation.x = plan && t > 0 && t < 4 && !p.wreck ? -0.016 * Math.min(1, t * 2) * (1 - t / 4) : 0;
+    c.body.rotation.z = 0.035 * don;                     // крен кузова наружу круга
     if (!p.wreck) c.lamps(1, t > FINISH_T && p.v > 1 ? 1 : 0.45);
   }
 }
@@ -389,13 +390,14 @@ function updateCamera(dt0) {
       _v.subVectors(cp, p.pos); const d = Math.hypot(_v.x, _v.z), min = narrow ? 13 : 9.5;
       if (d < min) { if (d < 0.1) _v.set(p.fwd.x, 0, p.fwd.z); _v.y = 0; _v.setLength(min); cp.x = p.pos.x + _v.x; cp.z = p.pos.z + _v.z; cp.y = Math.max(cp.y, p.pos.y + 2.4); }
     } else if (mode === 'finish') { const q = sMax - TOTAL; at(13, -10.5, 1.5, cp); at(q > 0 ? q * 0.9 : Math.max(q, -70) * 0.75, -0.5, 1.1, ct); fov = narrow ? 62 : 46; fp = lead.pos; ap = 0.25; }
-    else { const a = (t - FINISH_T) * 0.2 + 0.4; main = plan.winner; ct.copy(win.pos); cp.set(ct.x + Math.cos(a + 2.2) * 11 * wide, ct.y + 2.3, ct.z - Math.abs(Math.sin(a + 0.4)) * 9 * wide - 3); fov = 42; fp = win.pos; if (!$('result').hidden) { if (narrow) vy = H * 0.17; else vx = 190; } }
+    else { const q = Math.sin((t - FINISH_T - 2.6) * 0.16 - 1); main = plan.winner; at(win.cs, win.cl, 0.55, ct); cp.set(ct.x + q * 11 * wide, ct.y + 2.5, ct.z - 9 * wide * Math.sqrt(1 - q * q * 0.75) - 3); fov = 50; fp = win.pos; if (!$('result').hidden) { if (narrow) vy = H * 0.17; else vx = Math.min(190, W * 0.13); } }
   }
   shake = Math.max(0, shake - dt0 * 1.4);
   if (shake > 0) cp.add(_v.set(rnd(0.5), rnd(0.5), rnd(0.5)).multiplyScalar(shake * shake));
   cp.y = Math.max(cp.y, groundAt(cp) + 0.35, 0.4);
   camera.position.copy(cp); camera.up.set(0, 1, 0); camera.lookAt(ct); camera.aspect = W / H; camera.fov = fov;
-  camera.setViewOffset(W, H, vx, vy, W, H); camera.updateProjectionMatrix();
+  const vk = cutNow || key !== shotKey ? 1 : 1 - Math.exp(-dt0 * 3.5); offX += (vx - offX) * vk; offY += (vy - offY) * vk;   // место под таблицу освобождается плавно
+  camera.setViewOffset(W, H, offX, offY, W, H); camera.updateProjectionMatrix();
   pcam.projectionMatrix.copy(camera.projectionMatrix); pcam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
   if (key !== shotKey) { shotKey = key; cutNow = true; }
   return { main, still: /^(turn|wreck|finish|winner)/.test(key), dist: fp ? fp.distanceTo(cp) : cp.distanceTo(ct), ap };
@@ -434,8 +436,8 @@ function step(real) {
   sfx.engines(pose.map((p) => { const d = camera.position.distanceTo(p.pos), run = p.wreck ? 0 : 1; return { v: state === 'lights' ? 0.25 + 0.15 * Math.sin(time * 9 + d) : Math.min(1, (p.v || 0) / V) || (p.donut ? 0.8 : 0), g: state === 'bet' ? 0 : run * Math.min(1, 14 / (d + 4)) }; }), state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.4) : state === 'bet' ? 0.12 : 0.6);
   autoT += dt0; if (STREAM && state === 'bet' && autoT > 6) start();
   if (STREAM && resultShown) { if (doneAt == null) doneAt = time; if (time - doneAt > 7) { doneAt = null; newRound(); } }
-  const run = c.still || state !== 'race' ? 0 : THREE.MathUtils.smoothstep(pose[c.main].v / V, 0.05, 0.5);   // едет ли камера вдоль дороги
-  return { run, mats, prev, spin, focus: { s: pose[c.main].s, lat: Math.max(IN + 0.1, pose[c.main].lat), i: c.main }, blur, dist: c.dist, ap: c.ap, fxTime: t, fxCars, shutter: sh || 1e-4, v: V, cut: cutNow };
+  const run = c.still || !plan || state === 'lights' ? 0 : THREE.MathUtils.smoothstep(pose[c.main].v / V, 0.05, 0.5);   // едет ли камера вдоль дороги
+  return { run, mats, prev, spin, focus: { s: pose[c.main].cs ?? pose[c.main].s, lat: Math.max(IN + 0.1, pose[c.main].cl ?? pose[c.main].lat), i: c.main }, blur, dist: c.dist, ap: c.ap, fxTime: t, fxCars, shutter: sh || 1e-4, v: V, cut: cutNow };
 }
 let doneAt = null;
 const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; };
