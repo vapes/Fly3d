@@ -9,6 +9,12 @@ html, body { background: #05070c; }
 .bets { padding: 7px 10px 10px; } .bet { min-height: 50px; padding: 4px; border-radius: 6px; } .bet b { font-size: 21px; }
 .meters { padding: 6px 12px 0; }
 #stand li.out { background: #5c100d; }
+.car.mine { box-shadow: 0 0 0 3px var(--flag); }
+.car header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bets { padding-bottom: 8px; }
+.swap { display: block; width: calc(100% - 20px); min-height: 40px; margin: 0 10px 10px; padding: 0 4px; border-radius: 6px; background: #ffffff17; font-size: 16px; }
+.swap:hover:not(:disabled) { background: #ffffff2e; } .swap:disabled { opacity: .5; }
+.swap small { margin-left: 8px; font-size: 14px; color: var(--flag); }
 #g-done { border-radius: 8px; }
 /* отсчёт: в центре свободной части экрана, над панелью ставок; нажатия проходят сквозь него */
 #timer { --size: 168px; position: fixed; z-index: 2; left: 50%; top: calc((100% - var(--panel, 0px) + 60px) / 2); width: var(--size); height: var(--size); transform: translate(-50%, -50%); display: grid; place-content: center; justify-items: center; border-radius: 50%; background: #070b1466; opacity: .72; pointer-events: none; transition: opacity .3s; text-shadow: 0 1px 8px #000a; }
@@ -44,6 +50,7 @@ a { color: inherit; }
 .numrow { display: flex; gap: 6px; }
 .numrow button { width: 48px; height: 48px; border-radius: 6px; background: #ffffff17; font-size: 24px; }
 .numrow input { flex: 1; height: 48px; border-radius: 6px; border: 1px solid #ffffff3d; background: #0006; color: #fff; font: italic 700 28px Oswald, sans-serif; text-align: center; user-select: text; -webkit-user-select: text; }
+.numrow input.text { min-width: 0; font: 600 20px Oswald, sans-serif; }
 .numrow input:focus-visible { outline: 3px solid var(--flag); }
 .g-foot { flex: none; display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid #ffffff24; }
 .g-foot .act { background: #ffffff17; }
@@ -51,6 +58,7 @@ a { color: inherit; }
 .stream #top, .stream #panel, .stream .live-btns, .stream #history, .stream #next-in { display: none; }
 @media (max-width: 760px) {
   .car header small { display: none; }
+  .swap { width: calc(100% - 12px); margin: 0 6px 8px; font-size: 14px; } .swap small { display: none; }
   .car header { padding: 2px 8px 4px; } .car header b { font-size: 22px; } .car header span { font-size: 16px; }
   #garage-panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; height: 46vh; }
   #timer { --size: 132px; } #timer span { font-size: 13px; }
@@ -59,3 +67,5 @@ a { color: inherit; }
 }
 #stand li { white-space: nowrap; } #stand li > span:not(.num):not(.gap) { overflow: hidden; text-overflow: ellipsis; }
 #stand .gap { flex: none; }
+@media (max-height: 520px) and (min-width: 600px) { .car { position: relative; } .swap { position: absolute; top: 2px; right: 4px; width: auto; min-height: 32px; margin: 0; padding: 0 10px; font-size: 14px; background: #0009; color: #fff; } .swap small { display: none; } }
+@media (max-height: 520px) and (min-width: 600px) { #timer { --size: 108px; } #timer span { font-size: 12px; margin-top: 0; } .bet { gap: 6px; padding: 2px; } .bet span { font-size: 13px; white-space: nowrap; } .bet b { font-size: 16px; } }

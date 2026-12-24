@@ -1,21 +1,22 @@
 // Проверка гаража: любые данные игрока приводятся к допустимым, а сервер честно ведёт ставки, деньги и время.
 // Ставки и сценарии гонок общие с «Большим овалом»: их проверяет oval/tools/check.mjs.
-import { clean, face, DEFAULT, RIVALS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
+import { clean, face, DEFAULT, HOUSE, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { playRace, FINISH_T } from '../../oval/src/race.js';
 import { readFileSync } from 'node:fs';
 const fail = (m) => { console.error('ОШИБКА: ' + m); process.exit(1); }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sizes = { paint: PAINTS, light: LIGHTS, finish: FINISH, livery: LIVERY, wing: WINGS, rim: RIMS, glow: GLOWS };
 for (const bad of [null, undefined, 5, 'x', [], {}, { num: '<b>' }, { num: '123' }, { num: '' }, { paint: 99 }, { paint: -1 }, { paint: 1.5 }, { rim: '2' }, { glow: NaN }, { splitter: 'да' }, { __proto__: { paint: 77 } }]) if (!same(clean(bad), DEFAULT)) fail('пропущены неверные данные: ' + JSON.stringify(bad));
-for (const c of [DEFAULT, ...RIVALS]) if (!same(clean(c), { ...DEFAULT, ...c })) fail('испорчена верная машина ' + c.num);
+for (const c of [DEFAULT, ...HOUSE]) if (!same(clean(c), { ...DEFAULT, ...c })) fail('испорчена верная машина ' + c.num);
 let n = 0; for (const [k, list] of Object.entries(sizes)) for (let i = 0; i < list.length; i++, n++) if (clean({ ...DEFAULT, [k]: i })[k] !== i) fail(`вариант ${k}=${i} недоступен`);
-for (let i = 0; i < PAINTS.length; i++) if (!/^#[0-9a-f]{6}$/.test(face({ ...DEFAULT, paint: i }, '', '').css)) fail('цвет плашки ' + i);
+for (let i = 0; i < PAINTS.length; i++) if (!/^#[0-9a-f]{6}$/.test(face({ ...DEFAULT, paint: i }).css)) fail('цвет плашки ' + i);
 if (/makeCard|drawOutcome|planRace|randomSeed/.test(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'))) fail('игра сама считает исход, это дело сервера');
+for (const [v, want] of [['<img src=x>', 'img srcx'], ['  Ёлка   5 ', 'Ёлка 5'], ['   ', DEFAULT.name], ['"&\'`', DEFAULT.name], ['ОченьДлинноеИмяМашины', 'ОченьДлинное'], [7, DEFAULT.name], ['Zoë-2!', 'Zoë-2!'], ['a\u202Eb\u0000', 'ab']]) if (clean({ name: v }).name !== want) fail(`имя ${JSON.stringify(v)} → ${clean({ name: v }).name}`);
 console.log(`гараж: вариантов ${n}, OK`);
 
 // ---------- сервер: ручное время, сообщения как по сети
 let time = 1e12, disk = null; const boot = (o = {}) => createServer({ now: () => time, storage: { load: () => (disk ? JSON.parse(disk) : null), save: (d) => { disk = JSON.stringify(d); } }, ...o });
-const player = (srv, id) => { const p = { id, log: [], round: null, race: null, result: null, balance: 0 }; const link = srv.join(id, (text) => { const m = JSON.parse(text); p.log.push(m.type); p.last = m; if (m.type === 'hello') Object.assign(p, { round: m.round, race: m.race, result: m.result, balance: m.balance }); if (m.type === 'round') Object.assign(p, { round: m.round, race: null, result: null }); if (m.type === 'race') { p.race = m.race; p.balance = m.race.balance; } if (m.type === 'result') { p.result = m.result; p.balance = m.result.balance; } if (m.type === 'balance') p.balance = m.balance; }); p.send = (m) => link.receive(typeof m === 'string' ? m : JSON.stringify(m)); p.leave = link.leave; return p; };
+const player = (srv, id) => { const p = { id, log: [], round: null, race: null, result: null, balance: 0 }; const link = srv.join(id, (text) => { const m = JSON.parse(text); p.log.push(m.type); p.last = m; if (m.type === 'hello') Object.assign(p, { round: m.round, race: m.race, result: m.result, balance: m.balance }); if (m.type === 'round') Object.assign(p, { round: m.round, race: null, result: null }); if (m.type === 'race') { p.race = m.race; p.balance = m.race.balance; } if (m.type === 'result') { p.result = m.result; p.balance = m.result.balance; } if (m.type === 'cars') p.round.cars = m.cars; if (m.type === 'balance') p.balance = m.balance; }); p.send = (m) => link.receive(typeof m === 'string' ? m : JSON.stringify(m)); p.leave = link.leave; return p; };
 const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time += 100; srv.tick(); } if (!until()) fail('сервер застрял'); }, near = (a, b) => Math.abs(a - b) < 0.006;
 {
   let srv = boot(), a = player(srv, 'a'), b = player(srv, 'b'), t0 = time;
@@ -31,6 +32,18 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   for (const bad of ['', '{', 'null', '[]', '{"type":"constructor"}', '{"type":"car","car":{"num":"<b>"}}', { type: 'topup' }]) a.send(bad);
   a.send({ type: 'bets', round: 1, seq: 3, bets: { w0: 5 } }); if (a.last.ok) fail('принята ставка на прошлую гонку');
   if (a.last.balance !== 1000) fail('баланс изменился от мусора');
+  // своя машина: по умолчанию её нет, выходит только с обеими ставками, второй игрок чужое место не займёт
+  const names = (p) => p.round.cars.map((x) => x.car.name).join(), house = HOUSE.map((x) => x.name).join(), mine = (p) => p.round.cars.findIndex((x) => x.mine), put = (p, slot, bets) => { p.send({ type: 'bets', round: p.round.id, seq: 4, bets, slot }); return p.last.ok; };
+  if (names(a) !== house || mine(a) !== -1) fail('своя машина в заезде без спроса');
+  a.send({ type: 'car', car: { ...DEFAULT, name: 'Ракета', num: '5' } }); if (names(a) !== house) fail('машина вышла на старт из гаража сама');
+  for (const [s, bets] of [[1, {}], [1, { w1: 5 }], [1, { s1: 5 }], [1, { w0: 5, s0: 5 }], [3, { w1: 5, s1: 5 }], ['1', { w1: 5, s1: 5 }], ['__proto__', { w1: 5, s1: 5 }]]) if (put(a, s, bets)) fail('машина выставлена без обеих ставок: ' + s + JSON.stringify(bets));
+  if (!put(a, 1, { w1: 5, s1: 5 }) || mine(a) !== 1 || b.round.cars[1].car.name !== 'Ракета' || b.round.cars[1].mine || !b.round.cars[1].taken) fail('машина не вышла на старт');
+  if (put(b, 1, { w1: 5, s1: 5 })) fail('занято чужое место'); if (!put(b, 2, { w2: 5, s2: 5 }) || mine(b) !== 2) fail('второй игрок не вышел на старт');
+  if (!put(a, 0, { w0: 5, s0: 5 }) || mine(a) !== 0 || a.round.cars[1].car.name !== HOUSE[1].name) fail('пересадка'); put(b, null, {}); if (!put(a, 0, { w0: 5, s0: 5, w2: 1 })) fail('ставка рядом со своей машиной');
+  a.send({ type: 'car', car: { ...DEFAULT, name: 'Стрела' } }); if (a.round.cars[0].car.name !== 'Стрела') fail('имя не обновилось');
+  { const again = player(boot(), 'a'); if (mine(again) !== 0 || again.round.cars[0].car.name !== 'Стрела') fail('машина потеряна после перезапуска'); }
+  srv.skip(); if (!a.race.cars[0].mine || a.race.cars[0].car.name !== 'Стрела' || a.balance !== 989) fail('гонка со своей машиной'); srv.skip();
+  if (a.result.history[0].name !== a.race.cars[a.result.winner].car.name) fail('в истории не тот победитель'); srv.skip(); if (names(a) !== house) fail('машина осталась на следующую гонку');
   // тысяча гонок: деньги сходятся до копейки
   let staked = 0, paid = 0;
   for (let k = 0; k < 1000; k++) {

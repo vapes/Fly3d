@@ -7,7 +7,7 @@ import { Sfx } from '../../oval/src/audio.js';
 import { loadCar } from './car.js';
 import { createStage, poseMatrix, CS, WHEEL_R } from './stage.js';
 import { connect, clock } from './net.js';
-import { clean, face, RIVALS, NAMES, NOTES, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
+import { clean, tidy, face, HOUSE, NAME_MAX, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
 
 // ?seed= — повторяемые заезды, ?low — облегчённая графика, ?scale= — чёткость, ?stream — эфир без кнопок
 const QS = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
@@ -31,15 +31,16 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } c
 
 let state = 'bet';               // bet → lights → race → done
 let round = null, race = null, result = null, balance = 0, history = [], seq = 0;   // последнее, что сообщил сервер
-let bets = {}, card, plan = null, grid = [0, 1, 2];
+let bets = {}, slot = null, card, plan = null, grid = [0, 1, 2];
 let time = 0, t = 0, wall = 0, evI = 0, slow = 1, resultShown = false;
 const sfx = new Sfx();
 { // гонки идут сами, поэтому до первого нажатия звуки не копим: браузер проиграл бы их потом все разом
   const ensure = sfx.ensure.bind(sfx), ua = navigator.userActivation; sfx.ensure = () => (ua && !ua.hasBeenActive ? null : ensure()); }
-let CARS = [];                   // 0 — машина игрока из гаража
-const setTeam = (list) => { CARS = list.map((c, i) => face(c, NAMES[i], NOTES[i])); };
-setTeam([store.car, ...RIVALS]);
-const stage = createStage({ canvas: $('scene'), tex, model, colors: [store.car, ...RIVALS], low: LOW, report });
+let CARS = [], my = -1;          // my — какая из трёх машин своя, −1 если своей в заезде нет
+const setTeam = (list, mine = -1) => { my = mine; CARS = list.map((c, i) => face(c, i === mine)); };
+const inGarage = () => [store.car, HOUSE[1], HOUSE[2]];   // в гараже своя машина стоит на первом месте
+setTeam(HOUSE);
+const stage = createStage({ canvas: $('scene'), tex, model, colors: HOUSE, low: LOW, report });
 const { camera, pcam, world, cars, debris, smoke, flame: fire, bits, renderer } = stage;
 const SCALE_MAX = Number(QS.get('scale')) || (LOW ? 1 : Math.min(devicePixelRatio, 1.5)); stage.scale = SCALE_MAX;
 CARS.forEach((c, i) => stage.paintDebris(i, c.hex));
@@ -54,19 +55,20 @@ let ahead = 0;                   // на сколько часы сервера 
 const now = () => local() + ahead;
 const legacy = store.balance != null ? { balance: round2(store.balance + (store.pending || 0)), history: store.history, car: store.car } : { car: store.car };
 
+const mineIn = (list) => { const i = list.findIndex((x) => x.mine); return i < 0 ? null : i; };
 const incoming = {
   hello(m) {
-    ahead = m.now - local(); balance = m.balance; history = m.history; round = m.round; race = m.race; result = m.result; bets = m.bets;
+    ahead = m.now - local(); balance = m.balance; history = m.history; round = m.round; race = m.race; result = m.result; bets = m.bets; slot = mineIn(round.cars);
     net.send({ type: 'car', car: store.car }); offline(false); follow();
   },
-  round(m) { round = m.round; race = null; result = null; bets = {}; if (!garage) follow(); },
-  cars(m) { round.cars = m.cars; if (state === 'bet' && !garage) dress(m.cars); },
+  round(m) { round = m.round; race = null; result = null; bets = {}; slot = null; if (!garage) follow(); },
+  cars(m) { round.cars = m.cars; if (state === 'bet' && !garage) { dress(m.cars); renderCards(); updateUI(); } },
   bets(m) {
     if (m.seq !== seq) return;   // уже отправлены более новые ставки
-    bets = m.bets; balance = m.balance; if (!m.ok) banner('Ставка не принята', 'bad', 1.6); updateUI();
+    bets = m.bets; slot = m.slot; balance = m.balance; if (!m.ok) banner('Ставка не принята', 'bad', 1.6); updateUI();
   },
   race(m) {
-    race = m.race; balance = race.balance; bets = race.bets; if (total() > 0) { store.last = { ...bets }; save(); }
+    race = m.race; balance = race.balance; bets = race.bets; slot = mineIn(race.cars); if (total() > 0) { store.last = { ...bets }; store.lastSlot = slot; save(); }
     if (garage) updateUI(); else follow();
   },
   result(m) {
@@ -79,7 +81,7 @@ const offline = (v) => { $('offline').hidden = !v; };
 
 // машины заезда: свою в гараже видно сразу, остальные — как прислал сервер
 function dress(list) {
-  const c = list.map((x) => clean(x.mine && !race ? store.car : x.car)); setTeam(c);
+  const c = list.map((x) => clean(x.mine && !race ? store.car : x.car)); setTeam(c, list.findIndex((x) => x.mine));
   c.forEach((v, i) => { cars[i].apply(v); stage.paintDebris(i, CARS[i].hex); });
 }
 function clearScene() {
@@ -98,16 +100,20 @@ function follow() {
 // ================= Интерфейс =================
 const vars = (c) => `--c:${c.css};--ink:${c.ink}`;
 const num = (c) => `<span class="num" style="${vars(c)}">${c.num}</span>`;
-const title = (i) => (i ? `№${CARS[i].num} «${CARS[i].name}»` : `Ваша машина №${CARS[0].num}`);
+const title = (i) => `№${CARS[i].num} «${CARS[i].name}»`;
 const betName = (k) => (k[0] === 'w' ? 'придёт первой' : 'не разобьётся');
 function renderCards() {
-  $('cards').innerHTML = CARS.map((c, i) => `<section class="car" style="${vars(c)}">
-    <header><b>${c.num}</b><span>${c.name}<small>${c.color}</small></span></header>
+  const old = document.activeElement, focus = $('cards').contains(old) ? (old.dataset.k ? `[data-k="${old.dataset.k}"]` : `[data-slot="${old.dataset.slot}"]`) : null;
+  $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
+    <header><b>${c.num}</b><span>${c.name}${c.mine ? '<small>ваша</small>' : ''}</span></header>
     <div class="meters"><span>Темп</span><i style="--w:${Math.round(((card.pace[i] - 0.3) / 1.4) * 100)}%"></i><span>Риск</span><i class="risk" style="--w:${Math.round(((card.risk[i] - 0.1) / 0.42) * 100)}%"></i></div>
-    <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Не разобьётся'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div></section>`).join('');
+    <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Не разобьётся'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div>
+    <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`).join('');
+  for (const b of $('cards').querySelectorAll('.swap')) b.onclick = () => (slot === +b.dataset.slot ? withdraw() : enter(+b.dataset.slot));
+  if (focus) $('cards').querySelector(focus)?.focus();
   for (const b of $('cards').querySelectorAll('.bet')) {
     b.addEventListener('click', () => place(b.dataset.k));
-    b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state === 'bet') { delete bets[b.dataset.k]; sendBets(); } });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state !== 'bet') return; if (slot === +b.dataset.k[1]) withdraw(); else { delete bets[b.dataset.k]; sendBets(); } });
   }
 }
 const CHIP_CSS = { 1: '#7b8696', 5: '#d92a26', 25: '#1f8a4c', 100: '#22262d', 500: '#7a35b8' };
@@ -121,7 +127,19 @@ function place(k) {
   bets[k] = round2((bets[k] || 0) + add);
   sfx.chip(); sendBets();
 }
-function sendBets() { net.send({ type: 'bets', round: round.id, seq: ++seq, bets }); updateUI(); }
+// Заменить машину своей. Вместе с ней ставятся обе ставки: придёт первой и не разобьётся. При пересадке ставки едут следом
+const autoStake = (left, n) => Math.min(store.chip, Math.floor((left / n) * 100 + 1e-6) / 100);
+function enter(i) {
+  if (state !== 'bet' || round.cars[i].taken) return;
+  const b = { ...bets };
+  if (slot != null) for (const k of ['w', 's']) { b[k + i] = round2((b[k + i] || 0) + b[k + slot]); delete b[k + slot]; }
+  const miss = ['w' + i, 's' + i].filter((k) => !b[k]), left = balance - Object.values(b).reduce((a, v) => a + v, 0), each = autoStake(left, miss.length);
+  if (miss.length && !(each > 0)) { banner('Не хватает кредитов на две ставки', 'bad', 1.8); return; }
+  for (const k of miss) b[k] = each;
+  bets = b; slot = i; sfx.chip(); sendBets();
+}
+function withdraw() { if (state !== 'bet' || slot == null) return; delete bets['w' + slot]; delete bets['s' + slot]; slot = null; sfx.click(); sendBets(); }
+function sendBets() { net.send({ type: 'bets', round: round.id, seq: ++seq, bets, slot }); updateUI(); }
 function updateUI() {
   const s = total();
   $('balance').textContent = fmt(race ? balance : balance - s);
@@ -131,6 +149,7 @@ function updateUI() {
   const ls = Object.values(store.last).reduce((a, b) => a + b, 0);
   $('repeat').disabled = !ls || ls > balance;
   for (const b of $('chips').children) b.classList.toggle('sel', +b.dataset.v === store.chip);
+  for (const b of document.querySelectorAll('.swap small')) { const i = b.parentNode.dataset.slot, n = ['w' + i, 's' + i].filter((k) => !bets[k]).length, v = n && autoStake(balance - s, n); b.textContent = slot == null && v > 0 ? 'ставка ' + Array(n).fill(v.toLocaleString('ru-RU')).join(' + ') : ''; }
   for (const b of document.querySelectorAll('.bet')) {
     const v = bets[b.dataset.k];
     b.classList.toggle('has', !!v);
@@ -138,13 +157,13 @@ function updateUI() {
   }
 }
 function renderHistory() {
-  $('history').innerHTML = history.length ? '<span>Побеждали</span>' + history.slice(0, innerWidth < 760 ? 6 : 10).map((i) => num(CARS[i])).join('') : '';
+  $('history').innerHTML = history.length ? '<span>Побеждали</span>' + history.slice(0, innerWidth < 760 ? 6 : 10).map((c) => num(face(clean(c)))).join('') : '';
 }
 let bannerT = 0;
 function banner(text, cls = '', dur = 2) { const b = $('banner'); b.textContent = text; b.className = 'show ' + cls; bannerT = dur; }
 
-$('clear').onclick = () => { if (state !== 'bet') return; bets = {}; sfx.click(); sendBets(); };
-$('repeat').onclick = () => { if (state !== 'bet') return; bets = { ...store.last }; sfx.chip(); sendBets(); };
+$('clear').onclick = () => { if (state !== 'bet') return; bets = {}; slot = null; sfx.click(); sendBets(); };
+$('repeat').onclick = () => { if (state !== 'bet') return; bets = { ...store.last }; const i = store.lastSlot ?? null; slot = i != null && !round.cars[i]?.taken && bets['w' + i] && bets['s' + i] ? i : null; sfx.chip(); sendBets(); };
 $('reset').onclick = () => { net.send({ type: 'topup' }); sfx.coins(8); };
 
 // ---------- сколько осталось: до закрытия ставок, до следующей гонки
@@ -156,7 +175,7 @@ function showTimer() {
   const hot = !race && sec <= 5; $('timer').classList.toggle('hot', hot);
   if (!race) { $('time-left').textContent = sec; $('time-label').textContent = total() ? 'до старта' : hot ? 'старт без ставки' : 'ваши ставки'; $('timer').style.setProperty('--panel', STREAM ? '0px' : $('panel').offsetHeight + 'px'); if (hot) $('time-left').animate?.([{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 350, easing: 'ease-out' }); }
   $('next-in').textContent = `Следующие ставки через ${sec} с`;
-  $('g-timer').textContent = result ? `Следующие ставки через ${sec} с` : race ? 'Гонка идёт. Изменения выйдут на старт в следующей' : `Ставки закроются через ${sec} с`;
+  $('g-timer').textContent = result ? `Следующие ставки через ${sec} с` : race ? 'Гонка идёт. Изменения пригодятся в следующей' : `Ставки закроются через ${sec} с`;
   if (hot && !garage && sec > 0) sfx.click();
 }
 $('rules').onclick = () => { $('rules-modal').hidden = false; $('rules-close').focus(); };
@@ -167,26 +186,28 @@ $('sound').onclick = () => { sfx.setMuted(!sfx.muted); showMute(); };
 showMute();
 const CAMS = [['auto', 'авто'], ['mine', 'за моей'], ['heli', 'вертолёт'], ['chase', 'погоня'], ['board', 'с капота']];
 let camI = 0;
-$('cam').onclick = () => { camI = (camI + 1) % CAMS.length; $('cam').textContent = 'Камера: ' + CAMS[camI][1]; };
+const cam = () => (my < 0 && CAMS[camI][0] === 'mine' ? CAMS[0] : CAMS[camI]), showCam = () => { $('cam').textContent = 'Камера: ' + cam()[1]; };   // без своей машины «за моей» пропускаем
+$('cam').onclick = () => { camI = (camI + 1) % CAMS.length; if (my < 0 && CAMS[camI][0] === 'mine') camI++; showCam(); };
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('rules-modal').hidden) $('rules-modal').hidden = true; else if (garage) openGarage(false); }
 });
 
 // ================= Гараж =================
 let garage = false, tab = 0;
-const TABS = [['Краска', () => sw('paint', 'Цвет кузова', PAINTS) + seg('finish', 'Покрытие', FINISH)],
+const TABS = [['Краска', () => nameRow() + sw('paint', 'Цвет кузова', PAINTS) + seg('finish', 'Покрытие', FINISH)],
   ['Рисунок', () => numRow() + seg('livery', 'Раскраска', LIVERY) + sw('light', 'Цвет рисунка', LIGHTS)],
   ['Обвес', () => seg('wing', 'Корма', WINGS) + seg('splitter', 'Сплиттер', ['Нет', 'Есть']) + sw('rim', 'Диски', RIMS) + sw('glow', 'Подсветка днища', GLOWS)]];
 const opt = (title, html) => `<div class="opt"><h3>${title}</h3>${html}</div>`, on = (k, i) => `data-k="${k}" data-i="${i}" aria-pressed="${Number(store.car[k]) === i}"`;
 const sw = (k, title, list) => opt(title, `<div class="sw">${list.map(([n, c], i) => { const col = c ?? (k === 'rim' ? PAINTS[store.car.paint][1] : null); return `<button type="button" ${on(k, i)} class="${col ? '' : 'none'}" style="--s:${col}" title="${n}" aria-label="${n}"></button>`; }).join('')}</div>`);
 const seg = (k, title, list) => opt(title, `<div class="seg">${list.map((n, i) => `<button type="button" ${on(k, i)}>${n}</button>`).join('')}</div>`);
+const nameRow = () => opt('Имя', `<div class="numrow"><input id="g-name" class="text" maxlength="${NAME_MAX}" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${store.car.name}" aria-label="Имя машины"></div>`);
 const numRow = () => opt('Номер', `<div class="numrow"><button type="button" data-n="-1" aria-label="Меньше">−</button><input id="g-num" inputmode="numeric" maxlength="2" value="${store.car.num}" aria-label="Номер машины"><button type="button" data-n="1" aria-label="Больше">+</button></div>`);
 function drawGarage() {
   $('tabs').innerHTML = TABS.map(([n], i) => `<button type="button" role="tab" aria-selected="${i === tab}">${n}</button>`).join('');
   [...$('tabs').children].forEach((b, i) => { b.onclick = () => { tab = i; sfx.click(); drawGarage(); }; });
   $('opts').innerHTML = TABS[tab][1]();
 }
-function setCar(patch) { store.car = clean({ ...store.car, ...patch }); save(); net.send({ type: 'car', car: store.car }); setTeam([store.car, ...RIVALS]); cars[0].apply(store.car); stage.paintDebris(0, CARS[0].hex); cutNow = true; }
+function setCar(patch) { store.car = clean({ ...store.car, ...patch }); save(); net.send({ type: 'car', car: store.car }); if (!garage) return; setTeam(inGarage(), 0); if ('name' in patch) return; cars[0].apply(store.car); stage.paintDebris(0, CARS[0].hex); cutNow = true; }
 $('opts').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return; sfx.click();
   if (b.dataset.n) setCar({ num: String((+store.car.num + +b.dataset.n + 100) % 100) });
@@ -194,14 +215,15 @@ $('opts').addEventListener('click', (e) => {
   const key = b.dataset.k ? `[data-k="${b.dataset.k}"][data-i="${b.dataset.i}"]` : `[data-n="${b.dataset.n}"]`, top = $('opts').scrollTop;
   drawGarage(); $('opts').scrollTop = top; $('opts').querySelector(key)?.focus({ preventScroll: true });
 });
-$('opts').addEventListener('input', (e) => { if (e.target.id !== 'g-num') return; const v = e.target.value = e.target.value.replace(/\D/g, ''); if (v) setCar({ num: v }); });
-$('opts').addEventListener('change', (e) => { if (e.target.id === 'g-num') e.target.value = store.car.num; });
+$('opts').addEventListener('input', (e) => { if (e.target.id === 'g-name') { if (!e.isComposing) { const v = tidy(e.target.value); if (v !== e.target.value) e.target.value = v; setCar({ name: v }); } return; } if (e.target.id !== 'g-num') return; const v = e.target.value = e.target.value.replace(/\D/g, ''); if (v) setCar({ num: v }); });
+$('opts').addEventListener('change', (e) => { if (e.target.id === 'g-num') e.target.value = store.car.num; if (e.target.id === 'g-name') { setCar({ name: e.target.value }); e.target.value = store.car.name; } });
+$('opts').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'g-name') e.target.blur(); });
 $('g-random').onclick = () => { const r = (a) => Math.floor(Math.random() * a.length); setCar({ num: String(1 + Math.floor(Math.random() * 99)), paint: r(PAINTS), light: r(LIGHTS), finish: r(FINISH), livery: r(LIVERY), wing: r(WINGS), splitter: Math.random() < 0.7, rim: r(RIMS), glow: r(GLOWS) }); sfx.chip(); drawGarage(); };
 // Гараж открывается в любой момент: гонка на сервере идёт дальше, а после «Готово» показываем её с текущей секунды
 function openGarage(v) {
   if (garage === v) return;
   garage = v; document.body.classList.toggle('garage', v); $('garage-panel').hidden = !v; sfx.click(); shownSec = null;
-  if (v) { clearScene(); state = 'bet'; setTeam([store.car, ...RIVALS]); cars[0].apply(store.car); drawGarage(); updateUI(); } else { follow(); $(race ? 'garage2' : 'garage').focus(); }
+  if (v) { clearScene(); state = 'bet'; setTeam(inGarage(), 0); cars[0].apply(store.car); stage.paintDebris(0, CARS[0].hex); drawGarage(); updateUI(); } else { follow(); $(race ? 'garage2' : 'garage').focus(); }
 }
 $('garage').onclick = $('garage2').onclick = () => openGarage(true);
 $('g-done').onclick = () => openGarage(false);
@@ -213,7 +235,7 @@ function watch() {
   document.body.classList.add('racing');
   $('mybets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => `<div class="tag" data-k="${k}">${num(CARS[+k[1]])}<span>${betName(k)}</span><b>${bets[k].toLocaleString('ru-RU')} × ${oddsFor(card, k).toFixed(2)}</b></div>`).join('');
   $('stand').innerHTML = CARS.map((c, i) => `<li data-i="${i}"><b></b>${num(c)}<span>${c.name}</span><span class="gap"></span></li>`).join('');
-  if (wall > 0.5) skipTo(); updateUI(); updateTower(true);
+  showCam(); if (wall > 0.5) skipTo(); updateUI(); updateTower(true);
 }
 // пропустить то, что не увидели (вкладка была скрыта, вошли посреди гонки): последствия есть, взрывов и звуков нет
 function skipTo() {
@@ -401,13 +423,13 @@ function updateCamera(dt0) {
   } else {
     const alive = [0, 1, 2].filter((i) => !pose[i].wreck), by = alive.slice().sort((a, b) => pose[b].s - pose[a].s), ss = alive.map((i) => pose[i].s), sMax = Math.max(...ss), sMin = Math.min(...ss), mid = (sMax + sMin) / 2, span = sMax - sMin, lead = pose[by[0]], win = pose[plan.winner];
     if (state === 'race') pickShot();
-    let mode = shot?.mode || 'finish'; const locked = CAMS[camI][0];
-    if (locked !== 'auto' && t < FINISH_T + 0.3) mode = locked === 'mine' && pose[0].wreck ? 'wreck0' : locked;
+    let mode = shot?.mode || 'finish'; const locked = cam()[0];
+    if (locked !== 'auto' && t < FINISH_T + 0.3) mode = locked === 'mine' && pose[my].wreck ? 'wreck0' : locked;
     if (t > FINISH_T + 2.6) mode = 'winner';
     key = mode + (shot?.until ?? 0) * (locked === 'auto'); main = by[0];
     if (mode === 'nose') { at(lead.s + 6.4 * wide, lead.lat - 2.7, 0.62, cp); at(lead.s - 1, lead.lat + 0.6, 0.6, ct); fp = lead.pos; fov = narrow ? 46 : 36; ap = 0.55; }
     else if (mode === 'low') { const c = pose[by.at(-1)]; main = by.at(-1); at(c.s - 6.2 * wide, c.lat - 1.6, 0.85, cp); at(c.s + 5, c.lat + 0.3, 0.7, ct); fp = c.pos; fov = narrow ? 58 : 44; ap = 0.45; }
-    else if (mode === 'mine') { const c = pose[0]; main = 0; at(c.s - 7.4 * wide, c.lat - 0.5, 1.9, cp); at(c.s + 6, c.lat, 0.7, ct); fp = c.pos; fov = narrow ? 62 : 50; }
+    else if (mode === 'mine') { const c = pose[my]; main = my; at(c.s - 7.4 * wide, c.lat - 0.5, 1.9, cp); at(c.s + 6, c.lat, 0.7, ct); fp = c.pos; fov = narrow ? 62 : 50; }
     else if (mode === 'chase') { main = by.at(-1); at(sMin - 10 * wide, -1.5, 3 + span * 0.12 * wide, cp); at(sMin + 13 + span * 0.5, -0.5, 0.4, ct); fov = narrow ? 62 : 48; fp = pose[main].pos; ap = 0.2; }
     else if (mode === 'heli') { at(mid - 12, -28 * wide, 14 * wide + span * 0.3, cp); at(mid + 3, 0, 0, ct); fov = 36 + span * 0.35; ap = 0; }
     else if (mode === 'side') { at(mid + 6, -13 - span * 0.45 * wide - (narrow ? 8 : 0), 1.3, cp); at(mid - 1, 0, 0.9, ct); fov = 42; ap = 0.25; fp = lead.pos; }
@@ -417,7 +439,7 @@ function updateCamera(dt0) {
       fov = THREE.MathUtils.clamp(2 * Math.atan((9 + span * 0.7) * wide / Math.max(8, cp.distanceTo(ct))) * 57.3 * 0.8, 14, 62);
     } else if (mode === 'board') { main = by.at(-1); const p = pose[main]; cp.copy(p.pos).addScaledVector(p.fwd, 0.55).add(_v.set(0, 0.62, 0)); ct.copy(p.pos).addScaledVector(p.fwd, 16); ct.y += 0.1; fov = narrow ? 78 : 64; ap = 0; }
     else if (mode === 'wreck' || mode === 'wreck0') {
-      const i = mode === 'wreck0' ? 0 : shot.car, p = pose[i], w = plan.wreck[i], x = Math.min(6, t - w.t); main = i; fp = p.pos; ap = 0.3;
+      const i = mode === 'wreck0' ? my : shot.car, p = pose[i], w = plan.wreck[i], x = Math.min(6, t - w.t); main = i; fp = p.pos; ap = 0.3;
       at(p.s + 11 - x * 1.5, w.side > 0 ? -15 : 3, 2.4 + x * 0.35, cp); ct.copy(p.pos); ct.y += 0.3; fov = narrow ? 56 : 42;
       if (w.side > 0 && x > 1.7) at(p.s + 11 - x * 1.5, -15 + (x - 1.7) * 5, 2.4 + x * 0.35, cp);
       _v.subVectors(cp, p.pos); const d = Math.hypot(_v.x, _v.z), min = narrow ? 13 : 9.5;
@@ -501,7 +523,7 @@ paused = HOLD; draw(0.016); $('loading').remove(); requestAnimationFrame(tick);
 // Для проверок (?hold): время идёт только когда его двигают
 const hop = () => { net.server.skip(); step(0.001); };
 window.__night = {
-  ready: true, stage, pose, scene: stage.scene, place, openGarage, setCar, draw, pause(v) { paused = v; last = performance.now(); },
+  ready: true, stage, pose, scene: stage.scene, place, enter, withdraw, openGarage, setCar, draw, pause(v) { paused = v; last = performance.now(); },
   start() { while (net.server.phase !== 'bets') hop(); hop(); }, newRound() { do hop(); while (net.server.phase !== 'bets'); }, wait(ms) { vt += ms; },
   // промотать до момента гонки без отрисовки и показать кадр
   stepOnly: (h) => { step(h); },

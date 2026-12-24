@@ -1,5 +1,5 @@
 // Снимки игры: node night/tools/shot.mjs <папка> <ширина> <высота> <сценарий…>
-// Сценарий: bet | garage | t=12:nose (момент гонки и камера) | wreck | done. Программный рендер: несколько секунд на кадр.
+// Сценарий: bet | enter (своя машина в заезде) | garage | t=12:nose (момент гонки и камера) | wreck | done. Программный рендер: несколько секунд на кадр.
 import { createRequire } from 'node:module';
 import http from 'node:http'; import { readFile } from 'node:fs/promises'; import { extname, join, resolve } from 'node:path'; import { execSync } from 'node:child_process';
 const { chromium } = createRequire(join(execSync('npm root -g').toString().trim(), 'x.js'))('playwright');
@@ -15,7 +15,7 @@ if (process.env.CLEAN) await pg.addStyleTag({ content: 'body > :not(canvas) { di
 for (const s of plan) {
   const r = await pg.evaluate((s) => {
     const g = window.__night, go = () => { if (g.state === 'bet') { g.openGarage(false); g.place('w0'); g.place('s1'); g.start(); for (let i = 0; i < 70; i++) g.stepOnly(0.05); } };
-    if (s === 'garage') { g.openGarage(true); g.draw(0.016); } else if (s === 'bet') { g.openGarage(false); g.draw(0.016); }
+    if (s === 'garage') { g.openGarage(true); g.draw(0.016); } else if (s === 'enter') { g.openGarage(false); g.enter(1); g.draw(0.016); } else if (s === 'bet') { g.openGarage(false); g.draw(0.016); }
     else if (s === 'wreck') { go(); const w = g.plan.wreck.find(Boolean); if (!w) return 'аварии нет'; g.runTo(w.t + 1.9); } else if (s === 'done') { go(); g.runTo(1e9); }
     else { const [, t, m] = /t=([\d.]+):?(\w*)/.exec(s); go(); if (m) g.setShot(m); g.runTo(+t); }
     return `${g.state} t=${g.t.toFixed(1)} ${JSON.stringify(g.info)}`;
