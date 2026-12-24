@@ -6,8 +6,7 @@ html, body { background: #05070c; }
 .car { border-radius: 8px; }
 .car header { padding: 2px 12px 4px; } .car header b { font-size: 28px; } .car header span { font-size: 18px; }
 .car header small { display: inline; margin-left: 8px; }
-.bets { padding: 7px 10px 10px; } .bet { min-height: 50px; padding: 4px; border-radius: 6px; } .bet b { font-size: 21px; }
-.meters { padding: 6px 12px 0; }
+.bets { padding: 10px 10px 10px; } .bet { min-height: 50px; padding: 4px; border-radius: 6px; } .bet b { font-size: 21px; }
 #stand li.out { background: #5c100d; }
 .car.mine { box-shadow: 0 0 0 3px var(--flag); }
 .car header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

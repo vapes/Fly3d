@@ -106,7 +106,6 @@ function renderCards() {
   const old = document.activeElement, focus = $('cards').contains(old) ? (old.dataset.k ? `[data-k="${old.dataset.k}"]` : `[data-slot="${old.dataset.slot}"]`) : null;
   $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
     <header><b>${c.num}</b><span>${c.name}${c.mine ? '<small>ваша</small>' : ''}</span></header>
-    <div class="meters"><span>Темп</span><i style="--w:${Math.round(((card.pace[i] - 0.3) / 1.4) * 100)}%"></i><span>Риск</span><i class="risk" style="--w:${Math.round(((card.risk[i] - 0.1) / 0.42) * 100)}%"></i></div>
     <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Не разобьётся'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div>
     <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`).join('');
   for (const b of $('cards').querySelectorAll('.swap')) b.onclick = () => (slot === +b.dataset.slot ? withdraw() : enter(+b.dataset.slot));
