@@ -44,6 +44,8 @@ jobs:
           cp -r roulette/index.html roulette/style.css roulette/favicon.svg roulette/src _site/roulette/
           mkdir _site/oval
           cp -r oval/index.html oval/style.css oval/favicon.svg oval/src oval/fonts oval/tex _site/oval/
+          mkdir _site/night
+          cp -r night/index.html night/style.css night/src night/model _site/night/
           touch _site/.nojekyll
           node tools/stamp.mjs _site "$GITHUB_SHA"
 

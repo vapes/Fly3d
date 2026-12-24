@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ночной овал — эталонный кадр</title>
+  <link rel="icon" href="../oval/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="loading">Включаем прожекторы…</div>
+  <nav id="shots" aria-label="Камеры"></nav>
+  <p id="credit">Модель машины: <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept">Car Concept</a>, Eric Chadwick / DGG, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, с изменениями</p>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

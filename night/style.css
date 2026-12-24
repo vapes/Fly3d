@@ -1,0 +1,14 @@
+@font-face { font-family: Oswald; src: url(../oval/fonts/oswald-cyrillic.woff2) format('woff2'); font-weight: 200 700; unicode-range: U+0400-04FF, U+2116; }
+@font-face { font-family: Oswald; src: url(../oval/fonts/oswald-latin.woff2) format('woff2'); font-weight: 200 700; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden; font: 400 15px Oswald, 'Arial Narrow', Arial, sans-serif; color: #dfe6f2; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; background: #05070c; font-size: 20px; }
+#shots { position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 6px; }
+#shots button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 4px; background: rgba(8, 12, 22, .62); color: inherit; font: inherit; cursor: pointer; }
+#shots button:hover { background: rgba(30, 40, 64, .8); }
+#shots button[aria-pressed='true'] { background: #dfe6f2; color: #0a0f1a; }
+#shots button:focus-visible { outline: 2px solid #ffb35c; outline-offset: 2px; }
+#credit { position: fixed; right: max(16px, env(safe-area-inset-right)); top: 12px; margin: 0; max-width: 60vw; text-align: right; font-size: 12px; color: rgba(223, 230, 242, .6); }
+#credit a { color: inherit; }
+.clean #shots, .clean #credit { display: none; }

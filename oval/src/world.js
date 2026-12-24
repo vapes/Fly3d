@@ -155,9 +155,11 @@ export function createWorld({ low = false, tex }) {
     return m;
   };
   const road = roadM({ map: macro });
-  root.add(strip(() => [[IN, 0, 0], [-2, 0, 0.353], [4, 0, 0.706], [OUT, 0, 1]], road, { tile: 40 }));
+  const roadMesh = strip(() => [[IN, 0, 0], [-2, 0, 0.353], [4, 0, 0.706], [OUT, 0, 1]], road, { tile: 40 });
+  root.add(roadMesh);
   const apronM = roadM({ color: 0x8b8a86 });
-  root.add(strip(() => [[APRON, 0, 0], [IN - 0.001, 0, 0.235]], apronM, { tile: 40 }));
+  const apronMesh = strip(() => [[APRON, 0, 0], [IN - 0.001, 0, 0.235]], apronM, { tile: 40 });
+  root.add(apronMesh);
 
   // ---------- линия старта-финиша
   const chk = canvasTex(128, 512, (g, w, h) => { for (let i = 0; i < 4; i++) for (let j = 0; j < 17; j++) { g.fillStyle = (i + j) % 2 ? '#1a1a1b' : '#d6d6d2'; g.fillRect((i * w) / 4, (j * h) / 17, w / 4 + 1, h / 17 + 1); } g.fillStyle = 'rgba(40,40,42,.35)'; for (let i = 0; i < 120; i++) g.fillRect(r() * w, r() * h, 20 + r() * 60, 1 + r() * 2); });
@@ -393,6 +395,6 @@ export function createWorld({ low = false, tex }) {
     for (const m of [road, apronM, glassM, pond.material]) { m.envMap = env; m.needsUpdate = true; }
     return env;
   }
-  return { root, pylon, blimp, lights, sky, bakeEnv };
+  return { root, pylon, blimp, lights, sky, bakeEnv, road: roadMesh, apron: apronMesh, pit, pond, crowdM, lampM };
 }
 const lampM = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xfff6d8, emissiveIntensity: 0.5 });
