@@ -14,6 +14,7 @@
 <body>
   <canvas id="scene"></canvas>
   <div id="loading">Включаем прожекторы…</div>
+  <p id="offline" role="status" hidden>Нет связи с сервером. Подключаемся…</p>
   <p id="fault" role="alert" hidden></p>
 
   <header id="top">
@@ -42,23 +43,24 @@
       <button id="clear" class="act">Сбросить</button>
       <button id="repeat" class="act">Повторить</button>
       <div class="stake-total"><span class="lbl">Ставка</span><b id="stake">0,00</b></div>
-      <button id="go">Старт</button>
+      <div id="timer" role="timer"><span id="time-label">Ставки закроются через</span><b><span id="time-left">20</span> с</b><i id="time-bar"></i></div>
     </div>
   </footer>
 
   <section id="garage-panel" aria-label="Гараж" hidden>
     <div id="tabs" role="tablist"></div>
     <div id="opts"></div>
+    <p id="g-timer"></p>
     <div class="g-foot"><button id="g-random" class="act">Случайная</button><button id="g-done">Готово</button></div>
   </section>
 
   <div id="live">
     <div id="mybets"></div>
-    <div class="live-btns"><button id="cam" class="act">Камера: авто</button><button id="fast" class="act">Ускорить</button></div>
+    <div class="live-btns"><button id="cam" class="act">Камера: авто</button><button id="garage2" class="act">Гараж</button></div>
   </div>
 
   <div id="result" hidden>
-    <div class="card"><div id="podium"></div><div id="res-bets"></div><div id="res-total"></div><button id="next">Новая гонка</button></div>
+    <div class="card"><div id="podium"></div><div id="res-bets"></div><div id="res-total"></div><p id="next-in"></p></div>
   </div>
 
   <div id="rules-modal" hidden>
@@ -67,11 +69,12 @@
       <ol>
         <li>Соберите машину в гараже: цвет, номер, раскраска, антикрыло, диски, подсветка. Она выйдет на старт вместе с «Кометой» №33 и «Молнией» №88.</li>
         <li>Выберите фишку и нажимайте на ставки. <b>«Придёт первой»</b>: машина выиграет гонку. <b>«Не разобьётся»</b>: машина доедет до финиша на любом месте.</li>
+        <li>На ставки даётся 20 секунд, потом гонка начинается сама, даже если вы не поставили. В гараж можно зайти в любой момент: если ставки уже закрыты, новый вид выйдет на старт в следующей гонке.</li>
         <li>Можно ставить сразу на несколько машин и на обе ставки. Выигрыш = ставка × коэффициент.</li>
         <li>Перед каждой гонкой у машин новые темп и риск, от них зависят коэффициенты. Внешний вид машины на них не влияет.</li>
         <li>Разбиться могут одна или две машины. Хотя бы одна всегда доезжает.</li>
       </ol>
-      <p class="note">Исход выбирает генератор случайных чисел в момент старта, после того как ставки приняты. Средний возврат любой ставки около 96%. Игра на виртуальные кредиты, без реальных денег; баланс и машина хранятся в этом браузере.</p>
+      <p class="note">Исход выбирает генератор случайных чисел, когда ставки уже закрыты. Средний возврат любой ставки около 96%. Игра на виртуальные кредиты, без реальных денег; баланс и машина хранятся в этом браузере.</p>
       <p class="note">Модель машины: <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept">Car Concept</a>, Eric Chadwick / DGG, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, с изменениями.</p>
       <button id="rules-close">Понятно</button>
     </div>

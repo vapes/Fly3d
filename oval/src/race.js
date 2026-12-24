@@ -140,19 +140,29 @@ function attempt(outcome, r, grid) {
   cross.forEach((t, car) => { if (t < Infinity) events.push({ t, type: 'cross', car }); });
   events.sort((a, b) => a.t - b.t);
 
-  const plan = { winner, crashed, wreck, events, cross, slips, stop: brake[winner].stop, grid };
+  const plan = playable({ winner, crashed, wreck, events, cross, slips, stop: brake[winner].stop, grid }, linear(s, lat));
+  plan.tracks = { s, lat };
+  return plan;
+}
 
+// Путь машины по таблице: s, lat, скорость и боковая скорость
+const linear = (s, lat) => (i, t, o) => {
+  const x = t / DT, f = Math.floor(x), u = x - f, S0 = s[i][f], S1 = s[i][f + 1], l0 = lat[i][f], l1 = lat[i][f + 1];
+  // соседний кадр уже может быть аварийным — путь там непрерывен, интерполяция годится
+  o.s = S0 + (S1 - S0) * u; o.lat = l0 + (l1 - l0) * u; o.v = (S1 - S0) / DT; o.dl = (l1 - l0) / DT;
+};
+
+// Из описания гонки и пути машин делает то, что можно проигрывать: положение любой машины в любой момент
+function playable(plan, path) {
+  const { winner, wreck, slips, cross } = plan;
   plan.sample = (i, t, out = {}) => {
     t = Math.max(0, Math.min(END_T - DT, t));
     const w = wreck[i];
     out.roll = 0; out.h = 0; out.yaw = 0; out.wreck = false; out.slip = 0; out.donut = 0;
     if (w && t >= w.t) { Object.assign(out, wreckPose(w, t - w.t)); out.wreck = true; out.turn = 0; out.cs = out.s; out.cl = out.lat; return out; }
-    const x = t / DT, f = Math.floor(x), u = x - f;
-    const S0 = s[i][f], S1 = s[i][f + 1], l0 = lat[i][f], l1 = lat[i][f + 1];
-    // соседний кадр уже может быть аварийным — путь там непрерывен, интерполяция годится
-    out.s = S0 + (S1 - S0) * u; out.lat = l0 + (l1 - l0) * u; out.v = (S1 - S0) / DT;
+    path(i, t, out);
     out.turn = 0; out.cs = out.s; out.cl = out.lat;
-    out.yaw = -Math.atan2((l1 - l0) / DT, Math.max(12, out.v)) * 1.4;
+    out.yaw = -Math.atan2(out.dl, Math.max(12, out.v)) * 1.4;
     for (const e of slips) if (e.car === i) {
       const k = (t - e.t) / 1.5;
       if (k > 0 && k < 1) { out.slip = Math.sin(k * Math.PI); out.yaw += e.dir * 0.34 * Math.sin(k * Math.PI * 3) * (1 - k); }
@@ -170,6 +180,41 @@ function attempt(outcome, r, grid) {
     .sort((a, b) => a.out - b.out || (a.out ? b.t - a.t : a.cross !== b.cross ? a.cross - b.cross : b.s - a.s));
   // итог: доехавшие по времени, потом разбившиеся — кто позже вылетел, тот выше
   plan.order = plan.standings(END_T).map((x) => x.i);
+  return plan;
+}
+
+// ================= Сценарий для передачи по сети =================
+// Обычные данные (JSON): путь машин 20 раз в секунду в миллиметрах, аварии, события, замедления.
+// Проигрыватель строит гонку только из них, поэтому у всех зрителей она одинакова.
+const STEP = 3, SLOW = 0.3;
+
+export function encodeRace(plan) {
+  const { tracks, winner, crashed, wreck, events, cross, slips, stop, grid } = plan, N = tracks.s[0].length;
+  // вторые разности: почти все числа короткие
+  const pack = (a) => { const q = []; for (let f = 0; f < N + STEP; f += STEP) q.push(Math.round(a[Math.min(f, N - 1)] * 1000)); return q.map((v, k) => (k < 2 ? v : v - 2 * q[k - 1] + q[k - 2])); };
+  const slow = events.filter((e) => e.type === 'hit' || (e.type === 'cross' && e.car === winner)).map((e) => [e.t, e.t + (e.type === 'hit' ? 1.5 : 0.45)]);
+  return { v: 1, winner, crashed, wreck, events, cross: cross.map((t) => (t < Infinity ? t : null)), slips, stop, grid, slow, s: tracks.s.map(pack), lat: tracks.lat.map(pack) };
+}
+
+export function playRace(d) {
+  const unpack = (a) => { const q = Float64Array.from(a); for (let k = 2; k < q.length; k++) q[k] += 2 * q[k - 1] - q[k - 2]; return q.map((v) => v / 1000); };
+  const s = d.s.map(unpack), lat = d.lat.map(unpack), h = DT * STEP;
+  const cubic = (a, x, k) => {                                     // Катмулл — Ром: значение и производная
+    const f = Math.min(a.length - 2, Math.floor(x)), u = x - f, p1 = a[f], p2 = a[f + 1], p0 = f ? a[f - 1] : 2 * p1 - p2, p3 = f + 2 < a.length ? a[f + 2] : p2;
+    const c1 = (p2 - p0) / 2, c2 = p0 - 2.5 * p1 + 2 * p2 - 0.5 * p3, c3 = (p3 - p0) / 2 + 1.5 * (p1 - p2);
+    return k ? (c1 + u * (2 * c2 + 3 * c3 * u)) / h : p1 + u * (c1 + u * (c2 + u * c3));
+  };
+  const plan = playable({ winner: d.winner, crashed: d.crashed, wreck: d.wreck, events: d.events, cross: d.cross.map((t) => t ?? Infinity), slips: d.slips, stop: d.stop, grid: d.grid },
+    (i, t, o) => { const x = t / h; o.s = cubic(s[i], x); o.lat = cubic(lat[i], x); o.v = Math.max(0, cubic(s[i], x, 1)); o.dl = cubic(lat[i], x, 1); });
+  // Замедленный повтор аварий и финиша — часть сценария: иначе зрители разойдутся по времени
+  plan.speed = (t) => 1 - (1 - SLOW) * Math.max(0, ...d.slow.map(([a, b]) => Math.min(smooth((t - a) / 0.12), smooth((b + 0.25 - t) / 0.25))));
+  const W = [0]; for (let k = 1; k <= END_T / DT; k++) W.push(W[k - 1] + DT / plan.speed((k - 0.5) * DT));
+  plan.wallAt = (t) => { const x = Math.min(W.length - 1.001, Math.max(0, t / DT)), k = Math.floor(x); return W[k] + (W[k + 1] - W[k]) * (x - k) + Math.max(0, t - (W.length - 1) * DT); };
+  plan.raceAt = (w) => {                                           // сколько прошло секунд гонки через w секунд после старта
+    if (w <= 0) return w; const last = W.length - 1; if (w >= W[last]) return last * DT + w - W[last];
+    let a = 0, b = last; while (b - a > 1) { const m = (a + b) >> 1; if (W[m] <= w) a = m; else b = m; }
+    return (a + (w - W[a]) / (W[b] - W[a])) * DT;
+  };
   return plan;
 }
 

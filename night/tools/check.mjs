@@ -1,6 +1,8 @@
-// Проверка гаража: любые данные игрока приводятся к допустимым, внешний вид не попадает в расчёт ставок.
+// Проверка гаража: любые данные игрока приводятся к допустимым, а сервер честно ведёт ставки, деньги и время.
 // Ставки и сценарии гонок общие с «Большим овалом»: их проверяет oval/tools/check.mjs.
 import { clean, face, DEFAULT, RIVALS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
+import { createServer } from '../src/server.js';
+import { playRace, FINISH_T } from '../../oval/src/race.js';
 import { readFileSync } from 'node:fs';
 const fail = (m) => { console.error('ОШИБКА: ' + m); process.exit(1); }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sizes = { paint: PAINTS, light: LIGHTS, finish: FINISH, livery: LIVERY, wing: WINGS, rim: RIMS, glow: GLOWS };
@@ -8,5 +10,44 @@ for (const bad of [null, undefined, 5, 'x', [], {}, { num: '<b>' }, { num: '123'
 for (const c of [DEFAULT, ...RIVALS]) if (!same(clean(c), { ...DEFAULT, ...c })) fail('испорчена верная машина ' + c.num);
 let n = 0; for (const [k, list] of Object.entries(sizes)) for (let i = 0; i < list.length; i++, n++) if (clean({ ...DEFAULT, [k]: i })[k] !== i) fail(`вариант ${k}=${i} недоступен`);
 for (let i = 0; i < PAINTS.length; i++) if (!/^#[0-9a-f]{6}$/.test(face({ ...DEFAULT, paint: i }, '', '').css)) fail('цвет плашки ' + i);
-if (/makeCard\([^)]*car|drawOutcome\([^)]*store/.test(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'))) fail('внешний вид попал в расчёт исхода');
+if (/makeCard|drawOutcome|planRace|randomSeed/.test(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'))) fail('игра сама считает исход, это дело сервера');
 console.log(`гараж: вариантов ${n}, OK`);
+
+// ---------- сервер: ручное время, сообщения как по сети
+let time = 1e12, disk = null; const boot = (o = {}) => createServer({ now: () => time, storage: { load: () => (disk ? JSON.parse(disk) : null), save: (d) => { disk = JSON.stringify(d); } }, ...o });
+const player = (srv, id) => { const p = { id, log: [], round: null, race: null, result: null, balance: 0 }; const link = srv.join(id, (text) => { const m = JSON.parse(text); p.log.push(m.type); p.last = m; if (m.type === 'hello') Object.assign(p, { round: m.round, race: m.race, result: m.result, balance: m.balance }); if (m.type === 'round') Object.assign(p, { round: m.round, race: null, result: null }); if (m.type === 'race') { p.race = m.race; p.balance = m.race.balance; } if (m.type === 'result') { p.result = m.result; p.balance = m.result.balance; } if (m.type === 'balance') p.balance = m.balance; }); p.send = (m) => link.receive(typeof m === 'string' ? m : JSON.stringify(m)); p.leave = link.leave; return p; };
+const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time += 100; srv.tick(); } if (!until()) fail('сервер застрял'); }, near = (a, b) => Math.abs(a - b) < 0.006;
+{
+  let srv = boot(), a = player(srv, 'a'), b = player(srv, 'b'), t0 = time;
+  // без ставок гонка начинается сама и вовремя
+  go(srv, () => a.race); if (Math.abs(time - t0 - 20000) > 200) fail('ставки закрылись не вовремя'); if (a.balance !== 1000) fail('списано без ставки');
+  if (JSON.stringify(a.race.script) !== JSON.stringify(b.race.script)) fail('игрокам пришли разные сценарии');
+  a.send({ type: 'bets', round: a.round.id, seq: 1, bets: { w0: 100 } }); if (a.last.ok || a.last.balance !== 1000) fail('ставка принята после закрытия');
+  go(srv, () => a.result);
+  const plan = playRace(a.race.script), at = (time - a.race.startAt) / 1000; if (plan.raceAt(at) < FINISH_T + 3) fail('итог пришёл раньше финиша'); if (plan.order[0] !== a.result.winner) fail('в сценарии победил не тот');
+  go(srv, () => a.round.id === 2 && !a.race);
+  // неверные сообщения
+  for (const bad of [{ w0: -5 }, { w0: 1e9 }, { w0: '10' }, { w0: 600, s1: 600 }, null, 7]) { a.send({ type: 'bets', round: a.round.id, seq: 2, bets: bad }); if (a.last.ok) fail('принята неверная ставка ' + JSON.stringify(bad)); }
+  for (const bad of ['', '{', 'null', '[]', '{"type":"constructor"}', '{"type":"car","car":{"num":"<b>"}}', { type: 'topup' }]) a.send(bad);
+  a.send({ type: 'bets', round: 1, seq: 3, bets: { w0: 5 } }); if (a.last.ok) fail('принята ставка на прошлую гонку');
+  if (a.last.balance !== 1000) fail('баланс изменился от мусора');
+  // тысяча гонок: деньги сходятся до копейки
+  let staked = 0, paid = 0;
+  for (let k = 0; k < 1000; k++) {
+    const before = a.balance, bets = { ['w' + (k % 3)]: 1.25, ['s' + ((k + 1) % 3)]: 2 }; a.send({ type: 'bets', round: a.round.id, seq: 9, bets }); if (!a.last.ok) fail('ставка не принята');
+    srv.skip(); if (!near(a.balance, before - 3.25)) fail('ставка списана неверно'); srv.skip();
+    const o = a.race.script, want = Object.entries(bets).reduce((x, [key, v]) => x + ((key[0] === 'w' ? o.winner === +key[1] : !o.crashed[+key[1]]) ? Math.round(v * a.race.card[key[0] === 'w' ? 'oddsWin' : 'oddsSafe'][+key[1]] * 100) / 100 : 0), 0);
+    if (!near(a.result.total, want) || !near(a.balance, before - 3.25 + want)) fail('выплата неверна'); staked += 3.25; paid += want; srv.skip();
+  }
+  if (b.balance !== 1000) fail('чужие ставки задели другого игрока');
+  // перезапуск посреди гонки: та же гонка, ставка не потеряна
+  a.send({ type: 'bets', round: a.round.id, seq: 10, bets: { s0: 10, s1: 10, s2: 10 } }); const was = a.balance; srv.skip(); time += 15000; const script = JSON.stringify(a.race.script);
+  let s2 = boot(), a2 = player(s2, 'a'); if (!a2.race || JSON.stringify(a2.race.script) !== script) fail('после перезапуска гонка другая'); go(s2, () => a2.result); const end = a2.balance; if (!near(end, was - 30 + a2.result.total) || !(a2.result.total > 0)) fail('после перезапуска выплата неверна');
+  // перезапуск после конца гонки: выплата один раз
+  go(s2, () => !a2.race); a2.send({ type: 'bets', round: a2.round.id, seq: 1, bets: { s0: 10, s1: 10, s2: 10 } }); s2.skip(); const pay = JSON.parse(disk).round.pay.a.total; time += 3600000; let a3 = player(boot(), 'a'); if (!near(a3.balance, end - 30 + pay)) fail('выплата после паузы'); a3 = player(boot(), 'a'); if (!near(a3.balance, end - 30 + pay)) fail('выплата начислена дважды');
+  // перезапуск во время ставок: круг продолжается, ставка на месте; если круг истёк — деньги не тронуты
+  a3.send({ type: 'bets', round: a3.round.id, seq: 1, bets: { w0: 5 } });
+  time += 5000; const s5 = boot(), a5 = player(s5, 'a'); if (a5.log[0] !== 'hello' || a5.last.bets === undefined) fail('нет приветствия');
+  time += 60000; const a6 = player(boot(), 'a'); if (!near(a6.balance, a3.balance)) fail('неразыгранная ставка списана');
+  console.log(`сервер: 1000 гонок, возврат ${((100 * paid) / staked).toFixed(1)}%, сценарий ${(script.length / 1024).toFixed(0)} КБ, OK`);
+}

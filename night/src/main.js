@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { CHIPS, LAPS, BET_KEYS, makeCard, drawOutcome, settle, oddsFor, isWin, randomSeed } from '../../oval/src/game.js';
-import { planRace, gridOrder, FINISH_T, END_T, TOTAL, V, GRID } from '../../oval/src/race.js';
+import { CHIPS, LAPS, BET_KEYS, oddsFor } from '../../oval/src/game.js';
+import { playRace, FINISH_T, END_T, TOTAL, V, GRID } from '../../oval/src/race.js';
 import { trackAt, LAP, OUT, IN, R, HALF } from '../../oval/src/track.js';
 import { loadTextures } from '../../oval/src/world.js';
 import { Sfx } from '../../oval/src/audio.js';
 import { loadCar } from './car.js';
 import { createStage, poseMatrix, CS, WHEEL_R } from './stage.js';
+import { connect, clock } from './net.js';
 import { clean, face, RIVALS, NAMES, NOTES, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
 
-// ?seed= — повторяемые заезды, ?low — облегчённая графика, ?scale= — чёткость, ?stream — эфир без кнопок: заезды идут сами
+// ?seed= — повторяемые заезды, ?low — облегчённая графика, ?scale= — чёткость, ?stream — эфир без кнопок
 const QS = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const LOW = QS.has('low') || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 const FORCED = QS.get('seed'), STREAM = QS.has('stream');
@@ -21,25 +22,23 @@ const [tex, model] = await Promise.all([loadTextures(), loadCar(), ...['700 40px
 const fmt = (v) => v.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const round2 = (v) => Math.round(v * 100) / 100;
 const KEY = 'night3d.v1';
-let store = {};
+let store = {};                  // в браузере остаются только машина и удобства; баланс, ставки и история — на сервере
 try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { store = {}; }
-store.balance ??= 1000;
 store.chip = CHIPS.includes(store.chip) ? store.chip : 25;
 store.last ??= {};
-store.history ??= [];
 store.car = clean(store.car);
-// страницу закрыли посреди гонки — исход уже был известен, зачисляем его
-if (store.pending) { store.balance = round2(store.balance + store.pending); store.pending = 0; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* приватный режим */ } };
-save();
 
 let state = 'bet';               // bet → lights → race → done
-let bets = {}, card, plan, outcome, result, grid, raceNo = 0, seedBase = 0;
-let time = 0, t = 0, evI = 0, lightsT = 0, fast = false, slow = 1, slowUntil = -1, resultShown = false;
+let round = null, race = null, result = null, balance = 0, history = [], seq = 0;   // последнее, что сообщил сервер
+let bets = {}, card, plan = null, grid = [0, 1, 2];
+let time = 0, t = 0, wall = 0, evI = 0, slow = 1, resultShown = false;
 const sfx = new Sfx();
+{ // гонки идут сами, поэтому до первого нажатия звуки не копим: браузер проиграл бы их потом все разом
+  const ensure = sfx.ensure.bind(sfx), ua = navigator.userActivation; sfx.ensure = () => (ua && !ua.hasBeenActive ? null : ensure()); }
 let CARS = [];                   // 0 — машина игрока из гаража
-const setTeam = () => { CARS = [store.car, ...RIVALS].map((c, i) => face(c, NAMES[i], NOTES[i])); };
-setTeam();
+const setTeam = (list) => { CARS = list.map((c, i) => face(c, NAMES[i], NOTES[i])); };
+setTeam([store.car, ...RIVALS]);
 const stage = createStage({ canvas: $('scene'), tex, model, colors: [store.car, ...RIVALS], low: LOW, report });
 const { camera, pcam, world, cars, debris, smoke, flame: fire, bits, renderer } = stage;
 const SCALE_MAX = Number(QS.get('scale')) || (LOW ? 1 : Math.min(devicePixelRatio, 1.5)); stage.scale = SCALE_MAX;
@@ -47,21 +46,53 @@ CARS.forEach((c, i) => stage.paintDebris(i, c.hex));
 const pose = [{}, {}, {}], T = {}, T2 = {};
 const total = () => round2(Object.values(bets).reduce((a, b) => a + b, 0));
 
-function newRound() {
-  raceNo++;
-  seedBase = FORCED != null ? Number(FORCED) + raceNo - 1 : randomSeed();
-  card = makeCard(seedBase);
-  grid = gridOrder(seedBase);
-  plan = null; outcome = null; t = 0; bets = {}; state = 'bet'; fast = false; slow = 1; slowUntil = -1;
-  cars.forEach((c) => { c.repair(); });
-  debris.flat().forEach((d) => { d.o.visible = false; });
-  smoke.clear(); fire.clear(); bits.clear();
-  stage.fire.intensity = 0; cutNow = true; autoT = 0;
-  document.body.classList.remove('racing', 'over');
-  $('result').hidden = true;
+// ================= Сервер =================
+// Игра ничего не решает сама: открывает ставки, начинает гонку и платит по сообщениям сервера.
+let vt = Date.now();             // ручное время для проверок (?hold)
+const HOLD = QS.has('hold'), local = HOLD ? () => vt : clock;
+let ahead = 0;                   // на сколько часы сервера впереди наших
+const now = () => local() + ahead;
+const legacy = store.balance != null ? { balance: round2(store.balance + (store.pending || 0)), history: store.history, car: store.car } : { car: store.car };
+
+const incoming = {
+  hello(m) {
+    ahead = m.now - local(); balance = m.balance; history = m.history; round = m.round; race = m.race; result = m.result; bets = m.bets;
+    net.send({ type: 'car', car: store.car }); offline(false); follow();
+  },
+  round(m) { round = m.round; race = null; result = null; bets = {}; if (!garage) follow(); },
+  cars(m) { round.cars = m.cars; if (state === 'bet' && !garage) dress(m.cars); },
+  bets(m) {
+    if (m.seq !== seq) return;   // уже отправлены более новые ставки
+    bets = m.bets; balance = m.balance; if (!m.ok) banner('Ставка не принята', 'bad', 1.6); updateUI();
+  },
+  race(m) {
+    race = m.race; balance = race.balance; bets = race.bets; if (total() > 0) { store.last = { ...bets }; save(); }
+    if (garage) updateUI(); else follow();
+  },
+  result(m) {
+    result = m.result; balance = result.balance; history = result.history;
+    if (garage) { if (result.stake) banner(result.total ? `Ставка сыграла: +${fmt(result.total)}` : 'Ставка не сыграла', result.total ? 'flag' : 'bad', 3); updateUI(); }
+  },
+  balance(m) { balance = m.balance; updateUI(); },
+};
+const offline = (v) => { $('offline').hidden = !v; };
+
+// машины заезда: свою в гараже видно сразу, остальные — как прислал сервер
+function dress(list) {
+  const c = list.map((x) => clean(x.mine && !race ? store.car : x.car)); setTeam(c);
+  c.forEach((v, i) => { cars[i].apply(v); stage.paintDebris(i, CARS[i].hex); });
+}
+function clearScene() {
+  plan = null; t = 0; wall = 0; slow = 1; resultShown = false; shot = null; bannerT = 0; $('banner').classList.remove('show');
+  cars.forEach((c) => { c.repair(); }); debris.flat().forEach((d) => { d.o.visible = false; });
+  smoke.clear(); fire.clear(); bits.clear(); stage.fire.intensity = 0; cutNow = true;
+  document.body.classList.remove('racing', 'over'); $('result').hidden = true; $('lights').className = '';
   world.lights.forEach((m) => m.color.set(0x2a0b0b));
-  renderCards(); renderHistory(); updateUI();
-  drawPylon(grid.map((i) => ({ i })));
+}
+// показать то, что сейчас происходит на сервере: ставки или гонку с нужной секунды
+function follow() {
+  clearScene(); state = 'bet'; card = round.card; grid = round.grid; dress(race ? race.cars : round.cars);
+  if (race) watch(); else { renderCards(); renderHistory(); updateUI(); drawPylon(grid.map((i) => ({ i }))); }
 }
 
 // ================= Интерфейс =================
@@ -76,7 +107,7 @@ function renderCards() {
     <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Не разобьётся'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div></section>`).join('');
   for (const b of $('cards').querySelectorAll('.bet')) {
     b.addEventListener('click', () => place(b.dataset.k));
-    b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state === 'bet') { delete bets[b.dataset.k]; updateUI(); } });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state === 'bet') { delete bets[b.dataset.k]; sendBets(); } });
   }
 }
 const CHIP_CSS = { 1: '#7b8696', 5: '#d92a26', 25: '#1f8a4c', 100: '#22262d', 500: '#7a35b8' };
@@ -85,23 +116,20 @@ for (const b of $('chips').children) b.addEventListener('click', () => { store.c
 
 function place(k) {
   if (state !== 'bet') return;
-  const left = round2(store.balance - total()), add = Math.min(store.chip, left);
+  const left = round2(balance - total()), add = Math.min(store.chip, left);
   if (add <= 0) { banner('Не хватает кредитов', 'bad', 1.4); return; }
   bets[k] = round2((bets[k] || 0) + add);
-  sfx.chip(); updateUI();
+  sfx.chip(); sendBets();
 }
+function sendBets() { net.send({ type: 'bets', round: round.id, seq: ++seq, bets }); updateUI(); }
 function updateUI() {
   const s = total();
-  $('balance').textContent = fmt(state === 'bet' ? store.balance - s : store.balance);
+  $('balance').textContent = fmt(race ? balance : balance - s);
   $('stake').textContent = fmt(s);
-  $('reset').hidden = !(state === 'bet' && store.balance < 1);
-  $('go').disabled = state !== 'bet' || s <= 0;
-  $('go').textContent = s > 0 ? 'Старт' : 'Сделайте ставку';
-  $('garage').disabled = state !== 'bet';
-  $('go').classList.toggle('empty', s <= 0);
+  $('reset').hidden = !(balance < 1 && !(race && !result && s > 0));
   $('clear').disabled = s <= 0;
   const ls = Object.values(store.last).reduce((a, b) => a + b, 0);
-  $('repeat').disabled = !ls || ls > store.balance;
+  $('repeat').disabled = !ls || ls > balance;
   for (const b of $('chips').children) b.classList.toggle('sel', +b.dataset.v === store.chip);
   for (const b of document.querySelectorAll('.bet')) {
     const v = bets[b.dataset.k];
@@ -110,31 +138,38 @@ function updateUI() {
   }
 }
 function renderHistory() {
-  $('history').innerHTML = store.history.length ? '<span>Побеждали</span>' + store.history.slice(0, innerWidth < 760 ? 6 : 10).map((i) => num(CARS[i])).join('') : '';
+  $('history').innerHTML = history.length ? '<span>Побеждали</span>' + history.slice(0, innerWidth < 760 ? 6 : 10).map((i) => num(CARS[i])).join('') : '';
 }
 let bannerT = 0;
 function banner(text, cls = '', dur = 2) { const b = $('banner'); b.textContent = text; b.className = 'show ' + cls; bannerT = dur; }
 
-$('clear').onclick = () => { bets = {}; sfx.click(); updateUI(); };
-$('repeat').onclick = () => { bets = { ...store.last }; sfx.chip(); updateUI(); };
-$('reset').onclick = () => { store.balance = 1000; save(); sfx.coins(8); updateUI(); };
+$('clear').onclick = () => { if (state !== 'bet') return; bets = {}; sfx.click(); sendBets(); };
+$('repeat').onclick = () => { if (state !== 'bet') return; bets = { ...store.last }; sfx.chip(); sendBets(); };
+$('reset').onclick = () => { net.send({ type: 'topup' }); sfx.coins(8); };
+
+// ---------- сколько осталось: до закрытия ставок, до следующей гонки
+let shownSec = null;
+function showTimer() {
+  const until = result ? result.nextAt : race ? race.startAt : round.closesAt, left = Math.max(0, (until - now()) / 1000), sec = Math.ceil(left), key = (result ? 'r' : race ? 'g' : 'b') + sec;
+  $('time-bar').style.transform = `scaleX(${race ? 0 : Math.min(1, left / round.lasts)})`;
+  if (key === shownSec) return; shownSec = key;
+  const hot = !race && sec <= 5; $('timer').classList.toggle('hot', hot);
+  $('time-left').textContent = sec; $('time-label').textContent = innerWidth < 760 ? (hot && !total() ? 'Старт без ставки' : 'До старта') : hot && !total() ? 'Гонка без вашей ставки через' : 'Ставки закроются через';
+  $('next-in').textContent = `Следующие ставки через ${sec} с`;
+  $('g-timer').textContent = result ? `Следующие ставки через ${sec} с` : race ? 'Гонка идёт. Изменения выйдут на старт в следующей' : `Ставки закроются через ${sec} с`;
+  if (hot && !garage && sec > 0) sfx.click();
+}
 $('rules').onclick = () => { $('rules-modal').hidden = false; $('rules-close').focus(); };
 $('rules-close').onclick = () => { $('rules-modal').hidden = true; };
 $('rules-modal').onclick = (e) => { if (e.target === $('rules-modal')) $('rules-modal').hidden = true; };
 const showMute = () => { $('sound').textContent = sfx.muted ? '🔇' : '🔊'; };
 $('sound').onclick = () => { sfx.setMuted(!sfx.muted); showMute(); };
 showMute();
-$('go').onclick = start;
-$('next').onclick = () => { sfx.click(); newRound(); };
-$('fast').onclick = () => { fast = !fast; $('fast').classList.toggle('on', fast); };
 const CAMS = [['auto', 'авто'], ['mine', 'за моей'], ['heli', 'вертолёт'], ['chase', 'погоня'], ['board', 'с капота']];
 let camI = 0;
 $('cam').onclick = () => { camI = (camI + 1) % CAMS.length; $('cam').textContent = 'Камера: ' + CAMS[camI][1]; };
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('rules-modal').hidden) $('rules-modal').hidden = true; else if (garage) openGarage(false); }
-  if (e.code !== 'Space' || e.repeat || !$('rules-modal').hidden || e.target.closest?.('button, input')) return;
-  e.preventDefault();
-  if (garage) return; if (state === 'bet') start(); else if (resultShown) newRound();
 });
 
 // ================= Гараж =================
@@ -151,7 +186,7 @@ function drawGarage() {
   [...$('tabs').children].forEach((b, i) => { b.onclick = () => { tab = i; sfx.click(); drawGarage(); }; });
   $('opts').innerHTML = TABS[tab][1]();
 }
-function setCar(patch) { store.car = clean({ ...store.car, ...patch }); save(); setTeam(); cars[0].apply(store.car); stage.paintDebris(0, CARS[0].hex); cutNow = true; }
+function setCar(patch) { store.car = clean({ ...store.car, ...patch }); save(); net.send({ type: 'car', car: store.car }); setTeam([store.car, ...RIVALS]); cars[0].apply(store.car); stage.paintDebris(0, CARS[0].hex); cutNow = true; }
 $('opts').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return; sfx.click();
   if (b.dataset.n) setCar({ num: String((+store.car.num + +b.dataset.n + 100) % 100) });
@@ -162,45 +197,47 @@ $('opts').addEventListener('click', (e) => {
 $('opts').addEventListener('input', (e) => { if (e.target.id !== 'g-num') return; const v = e.target.value = e.target.value.replace(/\D/g, ''); if (v) setCar({ num: v }); });
 $('opts').addEventListener('change', (e) => { if (e.target.id === 'g-num') e.target.value = store.car.num; });
 $('g-random').onclick = () => { const r = (a) => Math.floor(Math.random() * a.length); setCar({ num: String(1 + Math.floor(Math.random() * 99)), paint: r(PAINTS), light: r(LIGHTS), finish: r(FINISH), livery: r(LIVERY), wing: r(WINGS), splitter: Math.random() < 0.7, rim: r(RIMS), glow: r(GLOWS) }); sfx.chip(); drawGarage(); };
+// Гараж открывается в любой момент: гонка на сервере идёт дальше, а после «Готово» показываем её с текущей секунды
 function openGarage(v) {
-  if (state !== 'bet') return;
-  garage = v; document.body.classList.toggle('garage', v); $('garage-panel').hidden = !v; sfx.click(); cutNow = true;
-  if (v) drawGarage(); else { renderCards(); renderHistory(); updateUI(); drawPylon(grid.map((i) => ({ i }))); $('garage').focus(); }
+  if (garage === v) return;
+  garage = v; document.body.classList.toggle('garage', v); $('garage-panel').hidden = !v; sfx.click(); shownSec = null;
+  if (v) { clearScene(); state = 'bet'; setTeam([store.car, ...RIVALS]); cars[0].apply(store.car); drawGarage(); updateUI(); } else { follow(); $(race ? 'garage2' : 'garage').focus(); }
 }
-$('garage').onclick = () => openGarage(true);
+$('garage').onclick = $('garage2').onclick = () => openGarage(true);
 $('g-done').onclick = () => openGarage(false);
 
-// ================= Старт и ход гонки =================
-function start() {
-  if (state !== 'bet' || garage || (total() <= 0 && !STREAM) || total() > store.balance) return;
-  sfx.ensure();
-  outcome = drawOutcome(card, FORCED != null ? (seedBase ^ 0x9e3779b9) >>> 0 : randomSeed());
-  plan = planRace(outcome, FORCED != null ? seedBase : randomSeed(), grid);
-  result = settle(card, bets, outcome);
-  if (total() > 0) store.last = { ...bets };
-  store.balance = round2(store.balance - total());
-  store.pending = result.total;
-  save();
-  state = 'lights'; lightsT = 0; t = 0; evI = 0; resultShown = false; shot = null; lastOrder = '';
-  $('fast').classList.remove('on');
+// ================= Ход гонки =================
+// Гонка идёт по часам сервера: сценарий даёт положение машин в любую секунду, поэтому подключиться можно и посередине
+function watch() {
+  plan = playRace(race.script); evI = 0; lastOrder = ''; wall = (now() - race.startAt) / 1000; state = wall < 0 ? 'lights' : 'race';
   document.body.classList.add('racing');
   $('mybets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => `<div class="tag" data-k="${k}">${num(CARS[+k[1]])}<span>${betName(k)}</span><b>${bets[k].toLocaleString('ru-RU')} × ${oddsFor(card, k).toFixed(2)}</b></div>`).join('');
   $('stand').innerHTML = CARS.map((c, i) => `<li data-i="${i}"><b></b>${num(c)}<span>${c.name}</span><span class="gap"></span></li>`).join('');
-  updateUI(); updateTower(true);
+  if (wall > 0.5) skipTo(); updateUI(); updateTower(true);
+}
+// пропустить то, что не увидели (вкладка была скрыта, вошли посреди гонки): последствия есть, взрывов и звуков нет
+function skipTo() {
+  t = Math.max(0, plan.raceAt(wall)); while (evI < plan.events.length && plan.events[evI].t <= t) onEvent(plan.events[evI++], true);
+  smoke.clear(); fire.clear(); bits.clear(); debris.flat().forEach((d) => { d.o.visible = false; }); shot = null; shake = 0; cutNow = true;
 }
 const tagState = (k, cls) => $('mybets').querySelector(`[data-k="${k}"]`)?.classList.add(cls);
 
-function onEvent(e) {
-  const c = CARS[e.car], p = pose[e.car];
+function onEvent(e, quiet) {
+  const p = pose[e.car];
+  if (quiet) {
+    if (e.type === 'hit') { cars[e.car].crumple(e.car * 3 + race.id); cars[e.car].wheels[plan.wreck[e.car].side > 0 ? 1 : 0].visible = false; for (const k of ['w', 's']) tagState(k + e.car, 'dead'); }
+    if (e.type === 'cross') { tagState('s' + e.car, 'won'); if (e.car === plan.winner) CARS.forEach((_, i) => tagState('w' + i, i === plan.winner ? 'won' : 'dead')); }
+    return;
+  }
   if (e.type === 'slip') sfx.screech(0.6);
   if (e.type === 'blow') { sfx.blow(); }
   if (e.type === 'hit') {
     const w = plan.wreck[e.car];
     sfx.crash();
-    cars[e.car].crumple(e.car * 3 + raceNo);
+    cars[e.car].crumple(e.car * 3 + race.id);
     banner(`Авария! ${title(e.car)}`, 'bad', 2.6);
     for (const k of ['w', 's']) tagState(k + e.car, 'dead');
-    shake = 1; slowUntil = fast ? -1 : t + 1.5;
+    shake = 1;
     shot = { mode: 'wreck', car: e.car, until: t + 4.3, seed: Math.random() };
     for (let i = 0; i < 46; i++) spark(p.pos, p.vel, w.side > 0 ? 0xffc46a : 0xc99a5a, 1);
     if (w.side < 0) for (let i = 0; i < 26; i++) dust(p.pos, p.vel);
@@ -215,8 +252,8 @@ function onEvent(e) {
   if (e.type === 'land') { sfx.land(); shake = Math.max(shake, 0.5); for (let i = 0; i < 14; i++) { spark(p.pos, p.vel, 0xffb050, 0.7); if (i % 2) dust(p.pos, p.vel); } }
   if (e.type === 'cross' && e.car === plan.winner) {
     banner(`Победа! ${title(e.car)}`, 'flag', 3.5);
-    sfx.win(result.total > total());
-    shot = { mode: 'finish', until: t + 2.6 }; slowUntil = fast ? -1 : t + 0.45;
+    sfx.win(!!(bets['w' + e.car] || bets['s' + e.car]));
+    shot = { mode: 'finish', until: t + 2.6 };
     trackAt(6, 0, T);
     for (let i = 0; i < 260; i++) confetti(T);
     CARS.forEach((_, i) => tagState('w' + i, i === plan.winner ? 'won' : 'dead'));
@@ -226,10 +263,6 @@ function onEvent(e) {
 
 function finish() {
   resultShown = true; state = 'done';
-  store.balance = round2(store.balance + result.total);
-  store.pending = 0;
-  store.history.unshift(plan.winner); store.history.length = Math.min(store.history.length, 10);
-  save();
   const o = plan.order;
   $('podium').innerHTML = o.map((i, k) => {
     const c = CARS[i], out = !!plan.wreck[i];
@@ -237,7 +270,7 @@ function finish() {
   }).join('');
   $('res-bets').hidden = $('res-total').hidden = !total();
   $('res-bets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => {
-    const w = isWin(k, outcome);
+    const w = k in result.wins;
     return `<div class="rb ${w ? 'win' : 'lose'}"><span>№${CARS[+k[1]].num} ${betName(k)}, ${bets[k].toLocaleString('ru-RU')} × ${oddsFor(card, k).toFixed(2)}</span><b>${w ? '+' + fmt(result.wins[k]) : 'мимо'}</b></div>`;
   }).join('');
   const r = $('res-total');
@@ -319,8 +352,8 @@ function groundAt(p) {
 // ================= Машины и камеры =================
 const cp = new THREE.Vector3(), ct = new THREE.Vector3(), lastP = new THREE.Vector3(), lastQ = new THREE.Quaternion();
 const mats = [0, 1, 2].map(() => new THREE.Matrix4()), prev = mats.map((m) => m.clone()), spin = [0, 0, 0], tmp = {};
-const SHUTTER = 1 / 170;                                 // выдержка в секундах гонки: от неё зависит смаз
-let offX = 0, offY = 0, shot = null, shake = 0, cutI = 0, cutNow = true, autoT = 0, shotKey = '', W = 1, H = 1, narrow = false;
+const LIGHTS_S = 3.2, SHUTTER = 1 / 170;                                 // выдержка в секундах гонки: от неё зависит смаз
+let offX = 0, offY = 0, shot = null, shake = 0, cutI = 0, cutNow = true, lightsT = 0, shotKey = '', W = 1, H = 1, narrow = false;
 const gridPose = (i, o) => { const [s, lat] = GRID[grid.indexOf(i)]; return Object.assign(o, { s, lat, yaw: 0, roll: 0, h: 0, v: 0, slip: 0, donut: 0, turn: 0, cs: s, cl: lat, wreck: false }); };
 const sample = (i, x, o = {}) => (plan && x > 0 ? plan.sample(i, x, o) : gridPose(i, o));
 const fxCars = [0, 1, 2].map((i) => ({ sparks: i !== 1, at(x) { const p = sample(i, x, tmp); trackAt(p.s, p.lat, T2); return { p: new THREE.Vector3(T2.x, T2.y, T2.z), f: new THREE.Vector3(T2.fx, 0, T2.fz), n: new THREE.Vector3(T2.nx, 0, T2.nz), v: p.v, on: x > 0 && !p.wreck && !p.donut }; } }));
@@ -406,22 +439,28 @@ function updateCamera(dt0) {
 // ================= Кадр =================
 function step(real) {
   const dt0 = Math.min(real, 0.05); time += dt0; let dt = 0;
-  if (state === 'lights') {
-    const was = Math.floor(lightsT / 0.8); lightsT += dt0;
-    const now = Math.floor(lightsT / 0.8), el = $('lights'); el.className = 'show';
-    [...el.children].forEach((x, i) => x.classList.toggle('on', i < now)); world.lights.forEach((m, i) => m.color.set(i < now ? 0xff2d20 : 0x2a0b0b));
-    if (now !== was && now <= 3) sfx.beep(false);
-    if (now >= 4) { state = 'race'; el.classList.add('go'); world.lights.forEach((m) => m.color.set(0x2dff6e)); sfx.beep(true); }
-  }
-  if (state === 'race' || state === 'done') {
-    const target = t < slowUntil ? 0.3 : fast && t < FINISH_T - 1 ? 3 : 1;
-    slow += (target - slow) * Math.min(1, dt0 * 9); dt = dt0 * slow; t += dt;
-    if (t > 0.8) $('lights').className = '';
+  if (HOLD) { vt += real * 1000; net.server.tick(); }
+  showTimer();
+  if (plan) {
+    // время гонки ведём по кадрам и мягко подтягиваем к часам сервера; при большом отставании перескакиваем
+    const aim = (now() - race.startAt) / 1000, was = wall; wall += real; const err = aim - wall; let skip = false;
+    if (Math.abs(err) > 0.25) wall = aim; else wall += err * 0.05;
+    if (wall - was > 0.4) skip = true;
+    if (state === 'lights') {
+      const q = wall + LIGHTS_S, n0 = Math.floor((was + LIGHTS_S) / 0.8), n = Math.max(0, Math.floor(q / 0.8)), el = $('lights'); lightsT = Math.max(0, q); el.className = 'show';
+      [...el.children].forEach((x, i) => x.classList.toggle('on', i < n)); world.lights.forEach((m, i) => m.color.set(i < n ? 0xff2d20 : 0x2a0b0b));
+      if (n !== n0 && n > 0 && n <= 3) sfx.beep(false);
+      if (wall >= 0) { state = 'race'; el.classList.add('go'); world.lights.forEach((m) => m.color.set(0x2dff6e)); if (!skip) sfx.beep(true); }
+    }
+    if (state !== 'lights') {
+      if (skip) skipTo(); else { const t1 = Math.max(t, plan.raceAt(wall)); dt = t1 - t; t = t1; }
+      slow = plan.speed(t); if (t > 0.8) $('lights').className = '';
+    }
   }
   const sh = dt > 0 ? SHUTTER * Math.min(1, 0.5 + slow * 0.5) : 0;
   placeCars(dt, sh);
   while (plan && state !== 'lights' && evI < plan.events.length && plan.events[evI].t <= t) onEvent(plan.events[evI++]);
-  if (state === 'race' && t > FINISH_T + 3.4) finish();
+  if (state === 'race' && result && t > FINISH_T) finish();
   if (plan && state !== 'lights') { effects(dt); towerT -= dt0; if (towerT <= 0 && t < END_T) { towerT = 0.1; updateTower(); } }
   smoke.update(dt); fire.update(dt); bits.update(dt);
   const burn = plan ? [0, 1, 2].find((i) => plan.wreck[i]?.fire && t > plan.wreck[i].t + 1.2) : null;
@@ -434,12 +473,9 @@ function step(real) {
   lastP.copy(camera.position); lastQ.copy(camera.quaternion);
   if (c.ap && dt === 0) c.ap = Math.min(0.6, c.ap * 1.2);
   sfx.engines(pose.map((p) => { const d = camera.position.distanceTo(p.pos), run = p.wreck ? 0 : 1; return { v: state === 'lights' ? 0.25 + 0.15 * Math.sin(time * 9 + d) : Math.min(1, (p.v || 0) / V) || (p.donut ? 0.8 : 0), g: state === 'bet' ? 0 : run * Math.min(1, 14 / (d + 4)) }; }), state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.4) : state === 'bet' ? 0.12 : 0.6);
-  autoT += dt0; if (STREAM && state === 'bet' && autoT > 6) start();
-  if (STREAM && resultShown) { if (doneAt == null) doneAt = time; if (time - doneAt > 7) { doneAt = null; newRound(); } }
   const run = c.still || !plan || state === 'lights' ? 0 : THREE.MathUtils.smoothstep(pose[c.main].v / V, 0.05, 0.5);   // едет ли камера вдоль дороги
   return { run, mats, prev, spin, focus: { s: pose[c.main].cs ?? pose[c.main].s, lat: Math.max(IN + 0.1, pose[c.main].cl ?? pose[c.main].lat), i: c.main }, blur, dist: c.dist, ap: c.ap, fxTime: t, fxCars, shutter: sh || 1e-4, v: V, cut: cutNow };
 }
-let doneAt = null;
 const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; };
 
 // чёткость сама снижается, если видеокарта не успевает, и гонка остаётся плавной
@@ -454,13 +490,22 @@ function tick(now) {
   const gap = state === 'race' || state === 'lights' || garage || STREAM ? 1000 / 60 : 1000 / 30; if (now - drawn < gap - 3) return;
   drawn = now; const ms = now - last; last = now; govern(ms); draw(ms / 1000);
 }
-newRound(); if (QS.has('hold')) paused = true; draw(0.016); $('loading').remove(); requestAnimationFrame(tick);
+// в ручном режиме сообщения приходят сразу, ещё до того как connect вернёт связь — откладываем их до готовности
+let net = null; const early = []; const deliver = (m) => { if (net) incoming[m.type]?.(m); else early.push(m); };
+net = connect({ onMessage: deliver, onLost: () => offline(true), legacy, seed: FORCED != null ? Number(FORCED) : null, virtual: HOLD ? local : null });
+early.splice(0).forEach(deliver);
+while (!round) await new Promise((ok) => setTimeout(ok, 20));
+if (store.balance != null) { delete store.balance; delete store.pending; delete store.history; } save();   // баланс уже у сервера
+paused = HOLD; draw(0.016); $('loading').remove(); requestAnimationFrame(tick);
 
+// Для проверок (?hold): время идёт только когда его двигают
+const hop = () => { net.server.skip(); step(0.001); };
 window.__night = {
-  ready: true, stage, pose, scene: stage.scene, start, place, newRound, openGarage, setCar, draw, pause(v) { paused = v; last = performance.now(); },
+  ready: true, stage, pose, scene: stage.scene, place, openGarage, setCar, draw, pause(v) { paused = v; last = performance.now(); },
+  start() { while (net.server.phase !== 'bets') hop(); hop(); }, newRound() { do hop(); while (net.server.phase !== 'bets'); }, wait(ms) { vt += ms; },
   // промотать до момента гонки без отрисовки и показать кадр
   stepOnly: (h) => { step(h); },
   runTo(to, h = 1 / 30) { for (let k = 0; t < to && k < 9000 && !(to > 1e8 && resultShown); k++) { step(h); } cutNow = false; draw(1 / 60); draw(1 / 60); },
-  setShot(mode) { shot = { mode, until: 1e8 }; }, get state() { return state; }, get t() { return t; }, get plan() { return plan; }, get balance() { return store.balance; }, get result() { return result; }, get car() { return store.car; },
+  setShot(mode) { shot = { mode, until: 1e8 }; }, get state() { return state; }, get t() { return t; }, get plan() { return plan; }, get balance() { return race ? balance : balance - total(); }, get result() { return result; }, get car() { return store.car; },
   get info() { return renderer.info.render; },
 };
