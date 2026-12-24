@@ -43,7 +43,7 @@ jobs:
           mkdir _site/roulette
           cp -r roulette/index.html roulette/style.css roulette/favicon.svg roulette/src _site/roulette/
           mkdir _site/oval
-          cp -r oval/index.html oval/style.css oval/favicon.svg oval/src oval/fonts _site/oval/
+          cp -r oval/index.html oval/style.css oval/favicon.svg oval/src oval/fonts oval/tex _site/oval/
           touch _site/.nojekyll
           node tools/stamp.mjs _site "$GITHUB_SHA"
 

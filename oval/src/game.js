@@ -5,9 +5,9 @@
 // пропорционально темпу. Коэффициенты считаются из точных вероятностей: RTP каждой ставки ≈ 96%.
 
 export const CARS = [
-  { id: 0, num: '7', name: 'Гром', color: 'Красная', css: '#f0302c', hex: 0xe01f1c, dark: '#5e0b0b', ink: '#ffffff' },
-  { id: 1, num: '33', name: 'Комета', color: 'Синяя', css: '#2f86ff', hex: 0x0f57e8, dark: '#06235e', ink: '#ffffff' },
-  { id: 2, num: '88', name: 'Молния', color: 'Жёлтая', css: '#ffc917', hex: 0xffb700, dark: '#1c1a17', ink: '#1a1200' },
+  { id: 0, num: '7', name: 'Гром', color: 'Красная', css: '#f0302c', hex: 0xc4100e, dark: '#5e0b0b', ink: '#ffffff' },
+  { id: 1, num: '33', name: 'Комета', color: 'Синяя', css: '#2f86ff', hex: 0x0a43c4, dark: '#06235e', ink: '#ffffff' },
+  { id: 2, num: '88', name: 'Молния', color: 'Жёлтая', css: '#ffc917', hex: 0xf5a800, dark: '#1c1a17', ink: '#1a1200' },
 ];
 export const LAPS = 3;
 export const CHIPS = [1, 5, 25, 100, 500];

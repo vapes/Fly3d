@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CARS, CHIPS, LAPS, BET_KEYS, makeCard, drawOutcome, settle, oddsFor, isWin, randomSeed } from './game.js';
 import { planRace, gridOrder, FINISH_T, END_T, TOTAL, V } from './race.js';
 import { trackAt, LAP, OUT, IN, R, HALF } from './track.js';
 import { createCar, createDebris, createPuffs } from './models.js';
-import { createWorld } from './world.js';
+import { createWorld, loadTextures, SUN } from './world.js';
 import { Sfx } from './audio.js';
 
 // ================= Качество графики =================
@@ -14,44 +13,41 @@ const LOW = QS.get('quality') ? QS.get('quality') === 'low' : IS_MOBILE;
 const TS = Number(QS.get('ts')) || 1;
 const FORCED = QS.get('seed');
 
-await Promise.race([
-  Promise.all(['700 40px Oswald', 'italic 700 40px Oswald'].map((f) => document.fonts.load(f, 'ОВАЛ 7'))),
-  new Promise((ok) => setTimeout(ok, 2500)),
-]).catch(() => {});
+const [tex] = await Promise.all([
+  loadTextures(),
+  Promise.race([Promise.all(['700 40px Oswald', 'italic 700 40px Oswald'].map((f) => document.fonts.load(f, 'ОВАЛ 7'))), new Promise((ok) => setTimeout(ok, 2500))]).catch(() => {}),
+]).catch((e) => { document.getElementById('loading').textContent = 'Не удалось загрузить игру. Обновите страницу.'; throw e; });
 
 // ================= Рендер и сцена =================
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, powerPreference: 'high-performance' });
-const PR = Math.min(window.devicePixelRatio, LOW ? 1.5 : 2);
+// Чёткость на телефоне: 1.6 физических точки на логическую — глаз разницы с 3 почти не видит, а греется втрое меньше
+const PR_MAX = Math.min(window.devicePixelRatio, LOW ? 1.6 : 2);
+let PR = PR_MAX;
 renderer.setPixelRatio(PR);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = LOW ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xbfdcf0, 260, 1000);
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.42;
-pmrem.dispose();
-scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x5d7a45, 1.0));
-const sun = new THREE.DirectionalLight(0xfff0d2, 3.1);
-const SUN = new THREE.Vector3(-55, 62, 45).normalize();
+scene.fog = new THREE.FogExp2(0xb4cbdc, 0.00125);
+const hemi = new THREE.HemisphereLight(0xc9d8ea, 0x7b7a66, 1.3);
+const sun = new THREE.DirectionalLight(0xffecd0, 3.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
-const SH = LOW ? 34 : 46;
-Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 10, far: 260 });
-sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04;
-scene.add(sun, sun.target);
+const SH = LOW ? 24 : 38;
+Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 10, far: 240 });
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.035;
+scene.add(hemi, sun, sun.target);
 
 const camera = new THREE.PerspectiveCamera(42, 1, 0.3, 2000);
-const world = createWorld({ low: LOW });
+const world = createWorld({ low: LOW, tex });
 scene.add(world.root);
-const cars = CARS.map((c) => { const m = createCar(c, { low: LOW }); scene.add(m.group); return m; });
-const debris = CARS.map((c) => { const d = createDebris(c); d.forEach((x) => scene.add(x.o)); return d; });
-const smoke = createPuffs(LOW ? 350 : 800), fire = createPuffs(LOW ? 250 : 600, { additive: true }), bits = createPuffs(400);
-bits.mat.uniforms.hard.value = 1;
+const env = world.bakeEnv(renderer, scene);
+const cars = CARS.map((c) => { const m = createCar(c, { low: LOW, env }); scene.add(m.group); return m; });
+const debris = CARS.map((c) => { const d = createDebris(c, env); d.forEach((x) => scene.add(x.o)); return d; });
+const smoke = createPuffs(LOW ? 220 : 600, tex.puff), fire = createPuffs(LOW ? 220 : 500, tex.puff, { additive: true }), bits = createPuffs(300, tex.puff);
 scene.add(smoke.points, fire.points, bits.points);
 
 // ================= Состояние =================
@@ -285,12 +281,12 @@ const _v = new THREE.Vector3(), _p = new THREE.Vector3();
 const rnd = (a) => (Math.random() - 0.5) * a;
 function spark(p, vel, color, k) {
   _p.copy(p).add(_v.set(rnd(1.6), 0.4 + Math.random() * 0.5, rnd(1.6)));
-  fire.add(_p, _v.set(vel.x * 0.5 * Math.random() + rnd(16) * k, 2 + Math.random() * 9 * k, vel.z * 0.5 * Math.random() + rnd(16) * k), { color, size: 0.16 + Math.random() * 0.2, grow: -0.08, life: 0.4 + Math.random() * 0.8, alpha: 1, g: 14, drag: 0.5, floor: p.y - 0.6 });
+  fire.add(_p, _v.set(vel.x * 0.5 * Math.random() + rnd(16) * k, 2 + Math.random() * 9 * k, vel.z * 0.5 * Math.random() + rnd(16) * k), { color, size: 0.16 + Math.random() * 0.2, grow: -0.08, life: 0.4 + Math.random() * 0.8, alpha: 1, spark: true, g: 14, drag: 0.5, floor: p.y - 0.6 });
 }
-function dust(p, vel) { _p.copy(p).add(_v.set(rnd(2), 0.2, rnd(2))); smoke.add(_p, _v.set(vel.x * 0.25 + rnd(5), 1 + Math.random() * 3, vel.z * 0.25 + rnd(5)), { color: 0x9b8a5c, size: 1, grow: 2.6, life: 1.1 + Math.random(), alpha: 0.5, drag: 1.2 }); }
-function tireSmoke(p, vel, a = 0.4) { _p.copy(p).add(_v.set(rnd(1.4), 0.25, rnd(1.4))); smoke.add(_p, _v.set(vel.x * 0.2 + rnd(2), 0.6 + Math.random(), vel.z * 0.2 + rnd(2)), { color: 0xeef0f3, size: 0.8, grow: 3, life: 0.9 + Math.random() * 0.8, alpha: a, drag: 1.5 }); }
+function dust(p, vel) { _p.copy(p).add(_v.set(rnd(2), 0.2, rnd(2))); smoke.add(_p, _v.set(vel.x * 0.25 + rnd(5), 1 + Math.random() * 3, vel.z * 0.25 + rnd(5)), { color: 0xa08a62, size: 1.4, grow: 3.4, life: 1.1 + Math.random(), alpha: 0.5, drag: 1.2 }); }
+function tireSmoke(p, vel, a = 0.4) { _p.copy(p).add(_v.set(rnd(1.4), 0.25, rnd(1.4))); smoke.add(_p, _v.set(vel.x * 0.2 + rnd(2), 0.6 + Math.random(), vel.z * 0.2 + rnd(2)), { color: 0xe6e7e8, size: 1.2, grow: 4, life: 0.9 + Math.random() * 0.8, alpha: a, drag: 1.5 }); }
 const CONF = CARS.map((c) => c.hex).concat(0xffffff);
-function confetti(T) { bits.add(_p.set(T.x + rnd(14), 9 + Math.random() * 9, T.z + rnd(26)), _v.set(rnd(9), 2 + Math.random() * 5, rnd(9)), { color: CONF[Math.floor(Math.random() * 4)], size: 0.2 + Math.random() * 0.2, grow: 0, life: 3 + Math.random() * 3, alpha: 1, g: 3, drag: 1.1, floor: 0.4 }); }
+function confetti(T) { bits.add(_p.set(T.x + rnd(14), 9 + Math.random() * 9, T.z + rnd(26)), _v.set(rnd(9), 2 + Math.random() * 5, rnd(9)), { color: CONF[Math.floor(Math.random() * 4)], size: 0.2 + Math.random() * 0.2, grow: 0, spark: true, life: 3 + Math.random() * 3, alpha: 1, g: 3, drag: 1.1, floor: 0.4 }); }
 
 let emit = 0;
 function effects(dt) {
@@ -302,8 +298,8 @@ function effects(dt) {
       const x = t - w.t;
       if (x < w.hit) tireSmoke(p.pos, p.vel);
       else if (p.v > 3 && p.h < 0.4) { if (p.lat > IN) { if (k % 2) spark(p.pos, p.vel, 0xffb65c, 0.5); } else dust(p.pos, p.vel); }
-      if (x > w.hit && Math.random() < (x < 6 ? 0.75 : 0.4)) smoke.add(_p.copy(p.pos).add(_v.set(rnd(1), 0.5, rnd(1))), _v.set(rnd(1) + 1.2, 2.5 + Math.random() * 1.8, rnd(1)), { color: w.fire ? 0x2b2b2e : 0x8d9197, size: 0.9, grow: 1.9, life: 1.8 + Math.random(), alpha: 0.5, drag: 0.4 });
-      if (w.fire && x > 1.2) fire.add(_p.copy(p.pos).add(_v.set(rnd(1.6), 0.1 + Math.random() * 0.5, rnd(1.6))), _v.set(rnd(0.8) + 0.4, 2 + Math.random() * 2.5, rnd(0.8)), { color: Math.random() < 0.5 ? 0xff6a12 : 0xffa826, size: 1.2, grow: -1, life: 0.4 + Math.random() * 0.35, alpha: 0.75, drag: 0.3 });
+      if (x > w.hit && Math.random() < (x < 6 ? 0.75 : 0.4)) smoke.add(_p.copy(p.pos).add(_v.set(rnd(1), 0.5, rnd(1))), _v.set(rnd(1) + 1.2, 2.5 + Math.random() * 1.8, rnd(1)), { color: w.fire ? 0x26262a : 0x9a9c9f, size: 1.3, grow: 2.6, life: 1.8 + Math.random(), alpha: 0.5, drag: 0.4 });
+      if (w.fire && x > 1.2) fire.add(_p.copy(p.pos).add(_v.set(rnd(1.6), 0.1 + Math.random() * 0.5, rnd(1.6))), _v.set(rnd(0.8) + 0.4, 2 + Math.random() * 2.5, rnd(0.8)), { flame: true, size: 1.1 + Math.random() * 0.7, grow: 0.3, life: 0.45 + Math.random() * 0.45, alpha: 0.85, drag: 0.3 });
     } else if (p.donut > 0.1 || p.slip > 0.25 || (t < 1.6 && t > 0 && state === 'race')) {
       _v.copy(p.fwd).multiplyScalar(-1.4); tireSmoke(_p.copy(p.pos).add(_v).clone(), p.vel, p.donut ? 0.5 : 0.35);
     } else if (t > FINISH_T && p.v > 8 && p.v < V * 0.8 && k % 2) tireSmoke(p.pos, p.vel, 0.12);
@@ -348,13 +344,16 @@ function placeCars(dt) {
     if (px && dt > 0) p.vel.subVectors(c.pivot.position, px).divideScalar(dt); else p.vel.set(0, 0, 0);
     if (p.vel.length() > 200) p.vel.set(0, 0, 0);
     p.pos.copy(c.pivot.position);
+    c.blob.position.set(T.x, T.y, T.z).addScaledVector(Y, 0.02); c.blob.quaternion.copy(qB); if (p.roll) c.blob.quaternion.multiply(qR.setFromAxisAngle(AZ, -p.roll));
+    c.blob.material.opacity = 1 / (1 + p.h * 1.6);
+    c.spin(p.v > 22 || p.donut > 0.3);
     p.fwd.set(0, 0, 1).applyQuaternion(qB);
     // подвеска, дрожь, колёса
     c.body.position.y = -0.7 + (p.v > 5 && !p.wreck ? Math.sin(time * 41 + i * 2) * 0.008 : 0);
     c.body.rotation.x = plan && t < 4 && !p.wreck ? -0.02 * Math.min(1, t * 2) * (1 - t / 4) : 0;
     const turn = 5.1 / R * (T.bank > 0.25 ? 1 : 0);
     for (const w of c.wheels) {
-      w.w.rotation.x += (p.v / 0.37) * dt * w.side * (p.donut ? 0 : 1) + (p.donut ? 40 * dt * w.side : 0);
+      w.w.rotation.x += (p.v / 0.345) * dt * w.side * (p.donut ? 0 : 1) + (p.donut ? 40 * dt * w.side : 0);
       if (w.front) w.steer.rotation.y = (w.side > 0 ? 0 : Math.PI) + (p.wreck ? 0.35 : turn - p.yaw * (p.donut ? 0 : 1));
     }
   }
@@ -366,7 +365,7 @@ const cp = new THREE.Vector3(), ct = new THREE.Vector3();
 const at = (s, lat, y, out) => { trackAt(s, lat, T); return out.set(T.x, T.y + y, T.z); };
 function fit() {
   W = innerWidth; H = innerHeight;
-  renderer.setSize(W, H, false);
+  renderer.setPixelRatio(PR); renderer.setSize(W, H, false);
   camera.aspect = W / H;
   narrow = W / H < 0.9;
   const pad = state === 'bet' ? $('panel').offsetHeight : 0;
@@ -417,6 +416,9 @@ function updateCamera(dt) {
       const a = w.side > 0 ? -15 : 3;
       at(p.s + 11 - x * 1.5, a, 3.4 + x * 0.35, cp); ct.copy(p.pos); ct.y += 0.3; fov = narrow ? 58 : 46;
       if (w.side > 0 && x > 1.7) at(p.s + 11 - x * 1.5, -15 + (x - 1.7) * 5, 3.4 + x * 0.35, cp);
+      // обломки катятся к камере — отъезжаем, чтобы машина не закрыла весь кадр
+      _v.subVectors(cp, p.pos); const d = Math.hypot(_v.x, _v.z), min = narrow ? 13 : 9.5;
+      if (d < min) { if (d < 0.1) _v.set(p.fwd.x, 0, p.fwd.z); _v.y = 0; _v.setLength(min); cp.x = p.pos.x + _v.x; cp.z = p.pos.z + _v.z; cp.y = Math.max(cp.y, p.pos.y + 3); }
     } else if (mode === 'finish') {
       const q = sMax - TOTAL;                          // до линии (−) или после неё (＋)
       at(15, -10.5, 2.4, cp); at(q > 0 ? q * 0.9 : Math.max(q, -70) * 0.75, -0.5, 1.2, ct); fov = narrow ? 64 : 48;
@@ -467,15 +469,36 @@ function step(real) {
     return { v: state === 'lights' ? 0.25 + 0.15 * Math.sin(time * 9 + d) : Math.min(1, (p.v || 0) / V) || (p.donut ? 0.8 : 0), g: state === 'bet' ? 0 : run * Math.min(1, 14 / (d + 4)) };
   }), state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.4) : state === 'bet' ? 0.12 : 0.6);
 }
-let last = performance.now(), paused = false;
+// ================= Бережный режим =================
+// Не больше 60 кадров в гонке (на 120-герцовых экранах лишние пропускаются) и 30 — на экране ставок и итогов.
+// Если устройство не успевает или нагрелось, чёткость понижается ступенями.
+let last = performance.now(), paused = false, drawn = 0, ema = 16.7, slowFor = 0, lastDrop = null;
+function govern(ms) {
+  if (state !== 'race' || ms > 250) { slowFor = 0; ema = 16.7; return; }
+  ema += (ms - ema) * 0.05;
+  slowFor = ema > 20.5 ? slowFor + ms : 0;
+  if (slowFor < 1500 || PR <= 1) return;
+  slowFor = 0;
+  // прошлое понижение не помогло (например, режим энергосбережения держит 30 кадров) — вернуть чёткость и не трогать
+  if (lastDrop && ema > lastDrop.ema * 0.93) { if (lastDrop.stop == null) { PR = lastDrop.pr; lastDrop.stop = 0; fit(); } else if ((lastDrop.stop += 1500) > 20000) lastDrop = null; return; }
+  lastDrop = { ema, pr: PR };
+  PR = Math.max(1, PR * 0.85); fit();
+}
 function tick(now) {
   requestAnimationFrame(tick);
   if (paused) return;
-  step((now - last) / 1000); last = now;
+  const gap = state === 'race' || state === 'lights' ? 1000 / 60 : 1000 / 30;
+  if (now - drawn < gap - 3) return;
+  drawn = now;
+  const ms = now - last; last = now;
+  govern(ms);                          // до отрисовки: смена размера очищает холст
+  step(ms / 1000);
   renderer.render(scene, camera);
 }
 newRound();
 setTimeout(fit, 300);
+renderer.compile(scene, camera);
+$('loading').remove();
 requestAnimationFrame(tick);
 
 window.__oval = {
@@ -486,5 +509,6 @@ window.__oval = {
   run(sec, h = 1 / 30) { for (let x = 0; x < sec; x += h) step(h); renderer.render(scene, camera); },
   runTo(to, h = 1 / 30) { for (let k = 0; t < to && k < 9000; k++) step(h); renderer.render(scene, camera); },
   setCam(i) { camI = i; }, view(p, l, f = 45) { camera.position.set(...p); camera.lookAt(...l); camera.fov = f; camera.clearViewOffset(); camera.updateProjectionMatrix(); renderer.render(scene, camera); },
+  get pr() { return PR; }, govern,
   pose, scene,
 };
