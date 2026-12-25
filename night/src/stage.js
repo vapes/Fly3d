@@ -129,9 +129,9 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
     for (const f of fixtures) h.add([f.p.x, f.p.y, f.p.z, 15 * f.w], [0.2, 0.25, 0.36, 1], [0, 0, 0, 0]);
     for (const c of cars) if (!c.wrecked && c.group.visible) for (const k of [-1, 1]) {
       // ореол фары виден только спереди, фонаря — только сзади
-      v0.set(k * 0.66, 0.61, 2.26).applyMatrix4(c.group.matrix); Z.setFromMatrixColumn(c.group.matrix, 2).normalize(); const f = Z.dot(v1.subVectors(camera.position, v0).normalize());
+      v0.set(k * c.look.head[0], c.look.head[1], c.look.head[2] + 0.02).applyMatrix4(c.group.matrix); Z.setFromMatrixColumn(c.group.matrix, 2).normalize(); const f = Z.dot(v1.subVectors(camera.position, v0).normalize());
       if (f > 0) h.add([v0.x, v0.y, v0.z, 1.4], [0.4 * f, 0.5 * f, 0.68 * f, 1], [0, 0, 0, 0]);
-      v0.set(k * 0.5, 0.92, -1.98).applyMatrix4(c.group.matrix); if (f < 0) h.add([v0.x, v0.y, v0.z, 0.8], [-1.1 * f, -0.045 * f, -0.02 * f, 1], [0, 0, 0, 0]);
+      v0.set(k * c.look.tail[0], c.look.tail[1], c.look.tail[2]).applyMatrix4(c.group.matrix); if (f < 0) h.add([v0.x, v0.y, v0.z, 0.8], [-1.1 * f, -0.045 * f, -0.02 * f, 1], [0, 0, 0, 0]);
     }
     h.end();
   }
@@ -162,7 +162,7 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
       renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
       trackAt(s, o.focus.lat, T); const cb = Math.cos(T.bank), sb = Math.sin(T.bank); v0.set(T.x, T.y, T.z); v1.set(-T.nx * sb, cb, -T.nz * sb);
       cars.forEach((c, i) => { for (const k of [0, 1]) {
-        const n = i * 2 + k; v0.set(k ? 0.66 : -0.66, 0.61, 2.24).applyMatrix4(c.group.matrix); mirror.U.uHeadP.value[n].set(v0.x, v0.y, v0.z, c.wrecked || !c.group.visible ? 0 : 3 * c.head);
+        const n = i * 2 + k; v0.set(c.look.head[0] * (k ? 1 : -1), c.look.head[1], c.look.head[2]).applyMatrix4(c.group.matrix); mirror.U.uHeadP.value[n].set(v0.x, v0.y, v0.z, c.wrecked || !c.group.visible ? 0 : 3 * c.head);
         mirror.U.uHeadD.value[n].setFromMatrixColumn(c.group.matrix, 2).normalize(); } c.dimHead(true); });
       trackAt(s, o.focus.lat, T); v0.set(T.x, T.y, T.z);
       mirror.render(renderer, scene, camera, v0.clone(), v1.clone(), [world.road, world.apron, world.pit, fx.halo.mesh, ...lampMeshes]);

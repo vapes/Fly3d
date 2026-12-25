@@ -14,7 +14,7 @@ const sum = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = 
 
 // cars: null — постоянная машина, иначе машина игрока
 export function packReplay({ id, seed, winner, crashed, grid, cars }) {
-  const car = (c) => (c ? LOOK.map((k) => Number(c[k]).toString(36)).join('') + c.num + '_' + b64(c.name) : 'h');
+  const car = (c) => (c ? (c.model ? 'm' + c.model : '') + LOOK.map((k) => Number(c[k]).toString(36)).join('') + c.num + '_' + b64(c.name) : 'h');
   const s = [VERSION, id.toString(36), seed.toString(36), winner + String(crashed.reduce((a, v, i) => a + (v ? 1 << i : 0), 0)) + grid.join(''), ...cars.map(car)].join('.');
   return s + '.' + sum(s);
 }
@@ -24,8 +24,9 @@ export function unpackReplay(code) {
     const [v, id, seed, o, ...cars] = s.split('.'), winner = +o[0], crashed = [0, 1, 2].map((i) => !!(+o[1] & (1 << i))), grid = [...o.slice(2)].map(Number);
     if (+v !== VERSION || cars.length !== 3 || !/^[0-2][0-6][0-2]{3}$/.test(o) || new Set(grid).size !== 3 || crashed[winner] || !/^[0-9a-z]{1,7}$/.test(seed) || !/^[0-9a-z]{1,8}$/.test(id)) return null;
     const look = (c, i) => {
-      if (c === 'h') return HOUSE[i]; const at = c.indexOf('_');
-      const car = { num: c.slice(8, at), name: un64(c.slice(at + 1)) }; LOOK.forEach((k, j) => { car[k] = parseInt(c[j], 36); }); car.splitter = !!car.splitter; return clean(car);
+      if (c === 'h') return HOUSE[i]; let model = 0; if (c[0] === 'm') { model = +c[1]; c = c.slice(2); }      // m1, m2 — модель; у суперкара пометки нет
+      const at = c.indexOf('_');
+      const car = { model, num: c.slice(8, at), name: un64(c.slice(at + 1)) }; LOOK.forEach((k, j) => { car[k] = parseInt(c[j], 36); }); car.splitter = !!car.splitter; return clean(car);
     };
     return { id: parseInt(id, 36), script: encodeRace(planRace({ winner, crashed }, parseInt(seed, 36), grid)), cars: cars.map((c, i) => ({ mine: false, car: look(c, i) })) };
   } catch { return null; }

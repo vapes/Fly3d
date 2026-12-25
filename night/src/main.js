@@ -8,7 +8,7 @@ import { loadCar } from './car.js';
 import { createStage, poseMatrix, CS, WHEEL_R } from './stage.js';
 import { connect, clock, loadReplay } from './net.js';
 import { keepAwake, fullscreenOnTap, copy } from './screen.js';
-import { clean, tidy, face, HOUSE, NAME_MAX, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
+import { clean, tidy, face, HOUSE, NAME_MAX, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
 
 // ?seed= — повторяемые заезды, ?low — облегчённая графика, ?scale= — чёткость, ?stream — эфир без кнопок, ?replay= — повтор гонки
 const QS = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
@@ -196,7 +196,7 @@ addEventListener('keydown', (e) => {
 
 // ================= Гараж =================
 let garage = false, tab = 0;
-const TABS = [['Краска', () => nameRow() + sw('paint', 'Цвет кузова', PAINTS) + seg('finish', 'Покрытие', FINISH)],
+const TABS = [['Модель', () => seg('model', 'Кузов', MODELS) + nameRow()], ['Краска', () => sw('paint', 'Цвет кузова', PAINTS) + seg('finish', 'Покрытие', FINISH)],
   ['Рисунок', () => numRow() + seg('livery', 'Раскраска', LIVERY) + sw('light', 'Цвет рисунка', LIGHTS)],
   ['Обвес', () => seg('wing', 'Корма', WINGS) + seg('splitter', 'Сплиттер', ['Нет', 'Есть']) + sw('rim', 'Диски', RIMS) + sw('glow', 'Подсветка днища', GLOWS)]];
 const opt = (title, html) => `<div class="opt"><h3>${title}</h3>${html}</div>`, on = (k, i) => `data-k="${k}" data-i="${i}" aria-pressed="${Number(store.car[k]) === i}"`;
@@ -220,7 +220,7 @@ $('opts').addEventListener('click', (e) => {
 $('opts').addEventListener('input', (e) => { if (e.target.id === 'g-name') { if (!e.isComposing) { const v = tidy(e.target.value); if (v !== e.target.value) e.target.value = v; setCar({ name: v }); } return; } if (e.target.id !== 'g-num') return; const v = e.target.value = e.target.value.replace(/\D/g, ''); if (v) setCar({ num: v }); });
 $('opts').addEventListener('change', (e) => { if (e.target.id === 'g-num') e.target.value = store.car.num; if (e.target.id === 'g-name') { setCar({ name: e.target.value }); e.target.value = store.car.name; } });
 $('opts').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'g-name') e.target.blur(); });
-$('g-random').onclick = () => { const r = (a) => Math.floor(Math.random() * a.length); setCar({ num: String(1 + Math.floor(Math.random() * 99)), paint: r(PAINTS), light: r(LIGHTS), finish: r(FINISH), livery: r(LIVERY), wing: r(WINGS), splitter: Math.random() < 0.7, rim: r(RIMS), glow: r(GLOWS) }); sfx.chip(); drawGarage(); };
+$('g-random').onclick = () => { const r = (a) => Math.floor(Math.random() * a.length); setCar({ num: String(1 + Math.floor(Math.random() * 99)), model: r(MODELS), paint: r(PAINTS), light: r(LIGHTS), finish: r(FINISH), livery: r(LIVERY), wing: r(WINGS), splitter: Math.random() < 0.7, rim: r(RIMS), glow: r(GLOWS) }); sfx.chip(); drawGarage(); };
 // Гараж открывается в любой момент: гонка на сервере идёт дальше, а после «Готово» показываем её с текущей секунды
 function openGarage(v) {
   if (garage === v) return;

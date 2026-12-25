@@ -4,16 +4,29 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { canvasTex, FONT } from '../../oval/src/models.js';
 
 import { PAINTS, LIGHTS, RIMS, GLOWS } from './config.js';
+import { buildBodies } from './bodies.js';
 
 export const WHEEL_R = 0.384, DROP = 0.055;      // кузов опущен относительно колёс
 export async function loadCar() {
   const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('../model/car.glb', import.meta.url).href);
-  return g.scene;
+  return { scene: g.scene, bodies: buildBodies() };
 }
 
 // ---------- раскраска: рисунки для вида сбоку и сверху накладываются проекцией в координатах машины
 const DARK = '#08090b';
-function drawSide(g, w, h, c, flip) {                  // x: корма → нос (4.4 м), y: 0…1.2 м; у левого борта рисунок зеркальный, а надписи — нет
+// Где у модели что находится, в метрах от центра: начало и длина рисунка, номер на двери [вдоль, сверху, кегль], фары, фонари, сдвиг обвеса
+const LOOK0 = { z0: -2, len: 4.4, num: [0.54, 0.6, 235], head: [0.66, 0.61, 2.24], tail: [0.5, 0.92, -1.98], wing: [0, 0], duck: [0, 0], split: [0, 0] };
+// Щели дверей, капота и крышек: [z, y] сбоку и [x, z] сверху
+const LINES = {
+  muscle: { side: [[[0.72, 0.2], [0.78, 0.5], [0.72, 0.93]], [[-0.62, 0.3], [-0.6, 0.62], [-0.68, 0.97]], [[0.72, 0.24], [-0.6, 0.24]]], top: [[[0.86, 2.2], [0.88, 1.6], [0.84, 0.94]], [[0.72, -2.08], [0.76, -2.36]]], cap: [-1.72, 0.8] },
+  rally: { side: [[[0.98, 0.22], [0.98, 0.9]], [[-0.36, 0.22], [-0.36, 0.95]], [[0.98, 0.25], [-0.36, 0.25]], [[-1.92, 0.62], [-1.92, 0.98]]], top: [[[0.88, 2.06], [0.9, 1.12]]] },
+};
+function drawLines(g, w, h, L, look, flip) {
+  const X = (z) => { const u = (z - look.z0) / look.len; return w * (flip ? 1 - u : u); }, Y = (y) => h * (1 - y / 1.2);
+  const run = (col, lw, dx) => { g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = g.lineCap = 'round'; for (const p of L.side) { g.beginPath(); p.forEach(([z, y], i) => g[i ? 'lineTo' : 'moveTo'](X(z) + dx, Y(y) + dx * 0.4)); g.stroke(); } if (L.cap) { g.beginPath(); g.arc(X(L.cap[0]) + dx, Y(L.cap[1]) + dx * 0.4, 26, 0, 7); g.stroke(); } };
+  run('#020203', 4, 0);
+}
+function drawSide(g, w, h, c, flip, look) {            // x: корма → нос, y: 0…1.2 м; у левого борта рисунок зеркальный, а надписи — нет
   const light = LIGHTS[c.light][1], X = (x) => w * (flip ? 1 - x : x);
   g.clearRect(0, 0, w, h);
   g.save(); if (flip) { g.translate(w, 0); g.scale(-1, 1); }
@@ -29,16 +42,18 @@ function drawSide(g, w, h, c, flip) {                  // x: корма → но
     poly(light, [[0.72, 0.9], [0.8, 0.6], [0.83, 0.6], [0.78, 0.9]]); poly(DARK, [[0.8, 0.9], [0.86, 0.6], [0.93, 0.6], [0.9, 0.9]]);
   }
   g.restore();
-  g.font = `italic 700 235px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 16; g.lineJoin = 'round';
-  g.strokeStyle = light === '#0b0c0f' ? 'rgba(255,255,255,.0)' : 'rgba(6,7,9,.55)'; g.strokeText(c.num, X(0.54), h * 0.6); g.fillStyle = light; g.fillText(c.num, X(0.54), h * 0.6);
-  if (c.livery === 1 || c.livery === 3) { g.fillStyle = c.livery === 1 && light === '#0b0c0f' ? '#d9dce1' : light; g.font = `italic 700 50px ${FONT}`; g.fillText('ТУРБОКВАС', X(c.livery === 1 ? 0.17 : 0.13), h * (c.livery === 1 ? 0.6 : 0.9)); }
+  g.font = `italic 700 ${look.num[2]}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 16; g.lineJoin = 'round';
+  g.strokeStyle = light === '#0b0c0f' ? 'rgba(255,255,255,.0)' : 'rgba(6,7,9,.55)'; g.strokeText(c.num, X(look.num[0]), h * look.num[1]); g.fillStyle = light; g.fillText(c.num, X(look.num[0]), h * look.num[1]);
+  if (!look.lines && (c.livery === 1 || c.livery === 3)) { g.fillStyle = c.livery === 1 && light === '#0b0c0f' ? '#d9dce1' : light; g.font = `italic 700 50px ${FONT}`; g.fillText('ТУРБОКВАС', X(c.livery === 1 ? 0.17 : 0.13), h * (c.livery === 1 ? 0.6 : 0.9)); }
+  if (LINES[look.lines]) drawLines(g, w, h, LINES[look.lines], look, flip);
 }
-function drawTop(g, w, h, c) {                         // y: нос сверху
+function drawTop(g, w, h, c, look) {                         // y: нос сверху
   const light = LIGHTS[c.light][1];
   g.clearRect(0, 0, w, h); g.fillStyle = light;
   if (c.livery === 1) { g.fillRect(w * 0.655, 0, w * 0.045, h); g.fillRect(w * 0.715, 0, w * 0.014, h); }
   if (c.livery === 2) for (const x of [0.36, 0.54]) g.fillRect(w * x, 0, w * 0.1, h);
   if (c.livery === 3) { for (const [x, y, k] of [[0.12, 0.02, 1], [0.88, 0.02, -1]]) { g.fillStyle = DARK; g.beginPath(); g.moveTo(w * x, h * y); g.lineTo(w * (x + 0.24 * k), h * 0.03); g.lineTo(w * (x + 0.06 * k), h * 0.3); g.fill(); g.fillStyle = light; g.beginPath(); g.moveTo(w * (x + 0.27 * k), h * 0.03); g.lineTo(w * (x + 0.31 * k), h * 0.03); g.lineTo(w * (x + 0.1 * k), h * 0.3); g.lineTo(w * (x + 0.08 * k), h * 0.3); g.fill(); } }
+  if (LINES[look.lines]) for (const k of [-1, 1]) for (const p of LINES[look.lines].top) { g.strokeStyle = '#020203'; g.lineWidth = 4; g.beginPath(); p.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](w * ((x * k) / 2.2 + 0.5), h * (1 - (z - look.z0) / look.len))); g.stroke(); }
 }
 
 // Помятый кузов после аварии: вершины сдвигаются в координатах машины, u — сила удара
@@ -60,11 +75,11 @@ function crushable(m, nodeM, U, extra) {
   m.customProgramCacheKey = () => 'night-crush' + (extra ? '-paint' : '');
   return m;
 }
-const decals = (tex) => (s) => {
-  Object.assign(s.uniforms, { tS: { value: tex[0] }, tL: { value: tex[1] }, tT: { value: tex[2] } });
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tS, tL, tT; varying vec3 vC, vCN; float vDecal = 0.;')
+const decals = (tex, look) => (s) => {
+  Object.assign(s.uniforms, { tS: { value: tex[0] }, tL: { value: tex[1] }, tT: { value: tex[2] }, uZ: { value: new THREE.Vector2(look.z0, look.len) } });
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tS, tL, tT; uniform vec2 uZ; varying vec3 vC, vCN; float vDecal = 0.;')
     .replace('#include <map_fragment>', `
-      vec3 cn = normalize(vCN + vec3(0., 1e-5, 0.)); vec2 su = vec2((vC.z + 2.) / 4.4, vC.y / 1.2);
+      vec3 cn = normalize(vCN + vec3(0., 1e-5, 0.)); vec2 su = vec2((vC.z - uZ.x) / uZ.y, vC.y / 1.2);
       vec4 ds = vC.x > 0. ? texture2D(tL, vec2(1. - su.x, su.y)) : texture2D(tS, su), dt = texture2D(tT, vec2(vC.x / 2.2 + .5, su.x));
       vec4 d = mix(dt, ds, smoothstep(.5, .62, abs(cn.x)));
       diffuseColor.rgb = mix(diffuseColor.rgb, d.rgb, d.a); vDecal = d.a;`)
@@ -106,7 +121,7 @@ function kit(U) {
 }
 
 export function createCar(model) {
-  const group = new THREE.Group(), body = new THREE.Group(), src = model.clone(true), wheels = [], cache = new Map(), U = { value: new THREE.Vector2(0, 0) };
+  const group = new THREE.Group(), body = new THREE.Group(), src = model.scene.clone(true), wheels = [], cache = new Map(), U = { value: new THREE.Vector2(0, 0) };
   const cv = (w, h) => { const t = canvasTex(w, h, () => {}); t.anisotropy = 8; return t; }, tex = [cv(2048, 512), cv(2048, 512), cv(1024, 2048)], ctx = tex.map((t) => t.image.getContext('2d'));
   const K = kit(), paints = [], accents = [], rims = [], lampsF = [], lampsR = [];
   group.add(src); src.updateMatrixWorld(true);
@@ -114,15 +129,16 @@ export function createCar(model) {
     if (cache.has(m)) return cache.get(m);
     const r = m.clone();
     if (m.name === 'Rim1') { r.metalness = 0.9; r.roughness = 0.24; rims.push(r); }
+    if (m.name === 'Tireside') { r.map = r.emissiveMap = null; r.color.set(0x15161a); r.roughness = 0.8; }      // на рисунке остался чужой логотип
     if (m.name === 'Rim2') { r.color.set(0xb9bfc8); r.roughness = 0.14; }
     cache.set(m, r); return r;
   };
-  const bodyMat = (m, o) => {
+  const bodyMat = (m, o, look = LOOK0) => {
     const n = m.name, M = o.matrixWorld.clone(); let r = m.clone();
-    if (/^Paint 1/.test(n)) { r.clearcoat = 1; r.normalScale?.setScalar(0.22); paints.push(r); return crushable(r, M, U, decals(tex)); }
+    if (/^Paint 1/.test(n)) { r.clearcoat = 1; r.normalScale?.setScalar(0.22); paints.push(r); return crushable(r, M, U, decals(tex, look)); }
     if (/^Paint 2/.test(n)) { r.color.set(0x0a0b0d); r.metalness = 0.2; r.roughness = 0.32; r.clearcoat = 1; r.clearcoatRoughness = 0.06; r.normalScale?.setScalar(0.22); }
     else if (n === 'Glass') r = new THREE.MeshPhysicalMaterial({ name: n, color: 0x05080c, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.6, envMapIntensity: 1.3, side: THREE.DoubleSide, depthWrite: false });
-    else if (n === 'Headlight') { r.emissive.set(0xdfeaff); lampsF.push(r); }
+    else if (n === 'Headlight') { r.emissive.set(0xdfeaff); r.userData.k = look === LOOK0 ? 1 : 0.5; lampsF.push(r); }
     else if (n === 'Brakelight') { r.emissive.set(0xff0a04); lampsR.push(r); }
     else if (n === 'Signallight') r.emissiveIntensity = 0.4;
     else if (n === 'License') { r.color.set(0x111317); r.map = null; }
@@ -132,13 +148,18 @@ export function createCar(model) {
   const B = src.getObjectByName('Body');
   src.traverse((o) => { if (!o.isMesh) return; let p = o, w = false; while (p) { if (/^Wheel/.test(p.name)) w = true; p = p.parent; } o.material = w ? wheelMat(o.material) : bodyMat(o.material, o); o.castShadow = o.material.transparent !== true; o.receiveShadow = true; });
   for (const n of ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR']) wheels.push(src.getObjectByName(n));
-  body.add(B, K.g); body.position.y = -DROP; group.add(body);
+  const shells = [B, ...model.bodies.map((b) => {
+    const g = b.clone(true), done = new Map(); g.updateMatrixWorld(true); g.visible = false;
+    g.traverse((o) => { if (!o.isMesh) return; const m = o.material; if (!done.has(m)) done.set(m, bodyMat(m, o, b.userData)); o.material = done.get(m); o.castShadow = o.material.transparent !== true; o.receiveShadow = true; }); return g;
+  })], looks = [LOOK0, ...model.bodies.map((b) => b.userData)];
+  body.add(B, K.g, ...shells.slice(1)); body.position.y = -DROP; group.add(body);
   for (const w of wheels) w.position.y -= 0.012;       // шина чуть продавлена
   const car = {
-    group, body, wheels, glow: new THREE.Color(0, 0, 0), cfg: null, wrecked: false,
+    group, body, wheels, glow: new THREE.Color(0, 0, 0), cfg: null, look: LOOK0, wrecked: false,
     apply(c) {
-      this.cfg = c; const paint = PAINTS[c.paint][1];
-      drawSide(ctx[0], 2048, 512, c, false); drawSide(ctx[1], 2048, 512, c, true); drawTop(ctx[2], 1024, 2048, c); tex.forEach((t) => { t.needsUpdate = true; });
+      this.cfg = c; const paint = PAINTS[c.paint][1], look = this.look = looks[c.model];
+      shells.forEach((s, i) => { s.visible = i === c.model; }); for (const k of ['wing', 'duck', 'split']) K[k].position.set(0, look[k][0], look[k][1]);
+      drawSide(ctx[0], 2048, 512, c, false, look); drawSide(ctx[1], 2048, 512, c, true, look); drawTop(ctx[2], 1024, 2048, c, look); tex.forEach((t) => { t.needsUpdate = true; });
       for (const m of paints) { m.color.set(paint); m.metalness = [0.1, 0.62, 0.25][c.finish]; m.roughness = [0.42, 0.34, 0.5][c.finish]; m.clearcoat = c.finish === 2 ? 0.25 : 1; m.clearcoatRoughness = c.finish === 2 ? 0.5 : 0.045; }
       for (const m of accents) m.color.set(paint).multiplyScalar(0.5);
       for (const m of rims) m.color.set(RIMS[c.rim][1] ?? paint);
@@ -147,8 +168,8 @@ export function createCar(model) {
     },
     repair() { this.wrecked = false; U.value.set(0, 0); const c = this.cfg; K.wing.visible = c.wing === 2; K.duck.visible = c.wing === 1; K.split.visible = c.splitter; wheels.forEach((w) => { w.visible = true; }); this.lamps(1, 0.5); },
     crumple(seed) { this.wrecked = true; U.value.set(1, seed % 6.28); K.wing.visible = K.duck.visible = K.split.visible = false; this.lamps(0, 0); },
-    head: 1, dimHead(v) { for (const m of lampsF) m.emissiveIntensity = v ? 0.6 * this.head : 55 * this.head; },   // на время зеркального кадра
-    lamps(front, rear) { this.head = front; for (const m of lampsF) m.emissiveIntensity = 55 * front; for (const m of lampsR) m.emissiveIntensity = 30 * rear; },
+    head: 1, dimHead(v) { for (const m of lampsF) m.emissiveIntensity = v ? 0.6 * this.head : 55 * this.head * m.userData.k; },   // на время зеркального кадра
+    lamps(front, rear) { this.head = front; for (const m of lampsF) m.emissiveIntensity = 55 * front * m.userData.k; for (const m of lampsR) m.emissiveIntensity = 30 * rear; },
     setEnv(t) { group.traverse((o) => { if (o.isMesh) o.material.envMap = t; }); },
   };
   return car;

@@ -1,13 +1,13 @@
 // Проверка гаража: любые данные игрока приводятся к допустимым, а сервер честно ведёт ставки, деньги и время.
 // Ставки и сценарии гонок общие с «Большим овалом»: их проверяет oval/tools/check.mjs.
-import { clean, face, DEFAULT, HOUSE, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
+import { clean, face, DEFAULT, HOUSE, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { playRace, FINISH_T } from '../../oval/src/race.js';
 import { unpackReplay, packReplay, VERSION } from '../src/replay.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 const fail = (m) => { console.error('ОШИБКА: ' + m); process.exit(1); }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const sizes = { paint: PAINTS, light: LIGHTS, finish: FINISH, livery: LIVERY, wing: WINGS, rim: RIMS, glow: GLOWS };
+const sizes = { model: MODELS, paint: PAINTS, light: LIGHTS, finish: FINISH, livery: LIVERY, wing: WINGS, rim: RIMS, glow: GLOWS };
 for (const bad of [null, undefined, 5, 'x', [], {}, { num: '<b>' }, { num: '123' }, { num: '' }, { paint: 99 }, { paint: -1 }, { paint: 1.5 }, { rim: '2' }, { glow: NaN }, { splitter: 'да' }, { __proto__: { paint: 77 } }]) if (!same(clean(bad), DEFAULT)) fail('пропущены неверные данные: ' + JSON.stringify(bad));
 for (const c of [DEFAULT, ...HOUSE]) if (!same(clean(c), { ...DEFAULT, ...c })) fail('испорчена верная машина ' + c.num);
 let n = 0; for (const [k, list] of Object.entries(sizes)) for (let i = 0; i < list.length; i++, n++) if (clean({ ...DEFAULT, [k]: i })[k] !== i) fail(`вариант ${k}=${i} недоступен`);
@@ -74,6 +74,8 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
 // ---------- ссылки на повтор: своя машина, испорченные коды и неизменность старых ссылок
 {
   const car = clean({ name: 'Ёж-2 Ω!', num: '07', paint: 11, light: 5, finish: 2, livery: 3, wing: 0, splitter: false, rim: 4, glow: 6 }), code = packReplay({ id: 123456, seed: 0xffffffff, winner: 2, crashed: [true, false, false], grid: [2, 0, 1], cars: [null, car, null] }), r = unpackReplay(code);
+  for (let model = 0; model < MODELS.length; model++) { const c = { ...car, model }, x = unpackReplay(packReplay({ id: 1, seed: 5, winner: 1, crashed: [false, false, false], grid: [0, 1, 2], cars: [c, null, c] })); if (!same(x.cars[0].car, c) || !same(x.cars[2].car, c)) fail('модель потеряна в ссылке: ' + model); }
+  if (unpackReplay('1.1.8.22021.h.501121005_0KDQsNC60LXRgtCw.h.xqin00x')?.cars[1].car.model !== 0) fail('старая ссылка не открылась');
   if (!r || r.id !== 123456 || !same(r.cars[1].car, car) || !same(r.cars[0].car, HOUSE[0]) || r.script.winner !== 2 || !same(r.script.crashed, [true, false, false])) fail('повтор со своей машиной'); if (code.length > 120 || encodeURIComponent(code) !== code) fail('ссылка длинная или с лишними знаками: ' + code);
   for (let i = 0; i < code.length; i++) if (unpackReplay(code.slice(0, i)) || unpackReplay(code.slice(0, i) + (code[i] === '1' ? '2' : '1') + code.slice(i + 1))) fail('принята испорченная ссылка');
   for (const bad of ['', '.', 'x', 'a.b.c.d.e.f.g.h', '.'.repeat(300)]) if (unpackReplay(bad)) fail('принят мусор');
