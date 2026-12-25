@@ -21,13 +21,14 @@
 | `src/main.js` | проигрывает сценарий гонки, ставки, гараж, режиссёр камер |
 | `src/config.js` | варианты гаража, проверка имени и настроек машины, постоянные машины заезда |
 | `src/stage.js` | сцена и рендер: стадион, свет, машины; о ставках ничего не знает |
-| `src/bodies.js` | кузова «Маслкар» и «Ралли»: строятся кодом при загрузке |
+| `src/bodies.js` | кузов «Маслкар»: строится кодом при загрузке |
 | `src/car.js` | модель, раскраски, обвес, помятый кузов |
 | `src/road.js` | мокрый асфальт: лужи, отражения, тени под колёсами, подсветка днища |
 | `src/fx.js` | водяная пыль, искры, ореолы ламп |
 | `src/post.js` | смаз движения, глубина резкости, свечение, цвет |
 | `src/safe.js` | защита от NaN и бесконечностей: без неё одна точка гасит пол-экрана |
 | `tools/car.mjs` | готовит `model/car.glb` из исходной модели |
+| `tools/goblin.mjs` | готовит `model/goblin.glb` из исходной модели |
 | `tools/check.mjs` | проверка гаража и сервера (`npm run night:check`) |
 | `tools/shot.mjs` | снимки: `node night/tools/shot.mjs . 1280 720 bet enter garage t=9:nose wreck done` |
 | `tools/flicker.mjs` | мерцание: соседние кадры и карта дрожания, `node night/tools/flicker.mjs . имя t=9:front` |
@@ -47,9 +48,14 @@
 
 Если видеокарта не успевает, чёткость во время гонки снижается сама.
 
-## Лицензия модели
+## Лицензии моделей
 
-Car Concept, Eric Chadwick (Darmstadt Graphics Group GmbH), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+«Суперкар»: Car Concept, Eric Chadwick (Darmstadt Graphics Group GmbH), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
 из [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept).
 Изменения: убраны логотипы Khronos, выпрямлены колёса, меши объединены и сжаты, материалы, раскраска и обвес свои.
-Автора нужно указывать и дальше; подпись есть в правилах игры.
+
+«Гоблин V12»: Fictional supercar - V12 Goblin, [ollitei](https://sketchfab.com/ollitei), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+с [Sketchfab](https://sketchfab.com/3d-models/fictional-supercar-v12-goblin-0a20e49ad5774d778567cb5c3f345786).
+Изменения: кузов подогнан под колёса игры, свои колёса, тормоза и подвеска убраны, номерной знак закрашен, материалы пересобраны, раскраска и обвес свои.
+
+Авторов нужно указывать и дальше; подписи есть в правилах игры.

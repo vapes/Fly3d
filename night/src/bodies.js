@@ -1,4 +1,4 @@
-// Кузова «Маслкар» и «Ралли». Строятся кодом при загрузке: ширина, высота и линии заданы опорными точками вдоль машины,
+// Кузов «Маслкар». Строится кодом при загрузке: ширина, высота и линии заданы опорными точками вдоль машины,
 // по ним собираются поперечные сечения с проёмами колёс. Колёса, краски, номера и обвес общие с первой моделью.
 // Ось z — к носу, y — вверх, x — влево; дорога на высоте DROP, потому что кузов опущен относительно колёс.
 import * as THREE from 'three';
@@ -186,44 +186,15 @@ function muscle() {
   // воздухозаборник на капоте
   M.box('black', 0.5, 0.13, 0.62, 0.05, [0, 1.03, 1.2], [0.06, 0, 0], false, (x, y, z) => [x * (1 + z * 0.25), y > 0 ? y * (0.55 + 0.75 * (z + 0.31)) : y, z]); M.box('trim', 0.44, 0.05, 0.02, 0.008, [0, 1.04, 1.512]);
   for (const x of [0.62]) M.add('steel', new THREE.CylinderGeometry(0.022, 0.022, 0.012, 16), [x, 0.905, 1.98], [0, 0, 0], true);
-  return { M, look: { z0: -2.45, len: 4.9, num: [0.47, 0.62, 200], head: [0.65, 0.6, 2.33], tail: [0.56, 0.735, -2.5], wing: [0.1, -0.52], duck: [0.05, -0.55], split: [-0.005, 0.0], lines: 'muscle' } };
+  return { M, look: { z0: -2.45, len: 4.9, num: [0.47, 0.62, 200], head: [0.65, 0.6, 2.33], tail: [0.56, 0.735, -2.5], wing: [0.1, -0.52], duck: [0.05, -0.55], split: [-0.005, 0.0], lines: 'muscle', lamp: 0.5 } };
 }
 
-// ---------- ралли: угловатый хэтчбек с раздутыми арками, квадратные фары, высокая крыша
-function rally() {
-  const M = new Mesher(), W = curve([-1.98, 1.02], [-1.3, 1.045], [0, 1.045], [1.4, 1.04], [2.16, 0.99]);
-  const box = (z) => Math.max(...[FZ, RZ].map((c) => sm((0.7 - Math.abs(z - c)) / 0.17)));
-  const at = shell(M, {
-    front: 2.16, rear: -1.98, sill: 0.22, round: 0.04, bow: 0.05, bowR: 0.03, lean: -0.12, leanR: -0.1,
-    shoulder: curve([-1.98, 0.93], [-0.5, 0.925], [1.0, 0.92], [1.75, 0.895], [2.16, 0.805]), top: curve([-1.98, 1.01], [0, 1.005], [1.05, 0.995], [1.75, 0.95], [2.16, 0.86]),
-    edge: () => 0.065, crown: () => 0.018,
-    side: (y, z) => W(z) + 0.095 * box(z) * sm((0.96 - y) / 0.1) - 0.045 * cl((y - 0.68) / 0.3) - 0.03 * cl((0.5 - y) / 0.3) - 0.01 * sm(1 - Math.abs(y - 0.7) / 0.07),
-    lip: { mat: 'black', x: 0.022, out: 0.004, r: 0.03 }, nose: { w: 0.88, y0: 0.6, y1: 0.785, deep: 0.05 }, tail: { w: 0.9, y0: 0.7, y1: 0.88, deep: 0.04 },
-    cabin: { f0: 1.06, f1: 0.4, r0: -1.93, r1: -1.6, w0: 0.965, w1: 0.8, roof: curve([-1.7, 1.42], [-0.6, 1.465], [0.4, 1.435]), rc: 0.03, arc: 0.02, arcF: 0.05, arcR: 0.02, taper: 0.03, bowR: 0.05, pillar: 0.08, glassTop: 0.9, seat: -0.25, sides: [[0, 0.03, 'paint'], [0.03, 0.46, 'glass'], [0.46, 0.5, 'black'], [0.5, 0.84, 'glass'], [0.84, 1, 'paint']] },
-  });
-  for (let i = 0; i < 4; i++) { const y = 0.63 + i * 0.041; bar(M, 'black', 0.4, y - 0.006, y + 0.006, (x) => at.front(x, y, -0.018)[2], 0.02, 1); }
-  const sq = (p, w, h, t, mat) => { for (const [x, y, a, b] of [[0, h / 2, w, t], [0, -h / 2, w, t], [w / 2, 0, t, h + t], [-w / 2, 0, t, h + t]]) M.box(mat, a, b, 0.012, 0.005, [p[0] + x, p[1] + y, p[2]], [0, 0, 0], true); };
-  for (const x of [0.53, 0.75]) { const p = at.front(x, 0.692, -0.012); M.box('lens', 0.195, 0.15, 0.03, 0.012, [p[0], p[1], p[2] - 0.012], [0, 0, 0], true); sq([p[0], p[1], p[2] + 0.006], 0.165, 0.12, 0.011, 'head'); }
-  // бампер с воздухозаборником и противотуманками, люстра из четырёх фар на капоте не горит: только корпуса
-  bar(M, 'paint', 1.035, 0.33, 0.53, (x) => at.front(x, 0.45, 0.11 - 0.05 * (Math.abs(x) / 1.03) ** 8)[2], 0.16, 1); bar(M, 'trim', 0.5, 0.37, 0.48, (x) => at.front(x, 0.45, 0.118)[2], 0.05, 1); bar(M, 'black', 1.0, 0.2, 0.325, (x) => at.front(x, 0.3, 0.075 - 0.05 * (Math.abs(x) / 1.0) ** 8)[2], 0.12, 1);
-  for (const x of [0.72]) { const p = at.front(x, 0.43, 0.098); disc(M, 'black', p, 0.068, 0.04); ring(M, 'steel', [p[0], p[1], p[2] + 0.02], 0.062, 0.007); disc(M, 'lens', [p[0], p[1], p[2] + 0.016], 0.056, 0.012); }
-  bar(M, 'paint', 1.045, 0.36, 0.58, (x) => at.back(x, 0.48, 0.1 - 0.05 * (Math.abs(x) / 1.04) ** 8)[2], 0.15, -1); bar(M, 'black', 0.95, 0.18, 0.355, (x) => at.back(x, 0.3, 0.05)[2], 0.1, -1);
-  for (const x of [-0.45, -0.15, 0.15, 0.45]) M.box('black', 0.014, 0.13, 0.24, 0.005, [x, 0.2, -2.0]);
-  { const p = at.back(0.69, 0.79, -0.004); M.box('lens', 0.36, 0.15, 0.024, 0.01, [p[0], p[1], p[2] + 0.014], [0, 0, 0], true); sq([p[0], p[1], p[2] - 0.002], 0.31, 0.1, 0.014, 'tail'); }
-  for (const x of [0.6]) M.add('steel', new THREE.CylinderGeometry(0.06, 0.06, 0.2, 24, 1, true), [x, 0.22, -2.06], [Math.PI / 2, 0, 0]), M.add('trim', new THREE.CylinderGeometry(0.054, 0.054, 0.02, 24), [x, 0.22, -2.1], [Math.PI / 2, 0, 0]);
-  // жабры на капоте, воздухозаборник на крыше, брызговики
-  for (let i = 0; i < 5; i++) M.box('black', 0.3, 0.014, 0.045, 0.006, [0.42, 0.988 - i * 0.0055, 1.3 + i * 0.075], [0.4, 0, 0], true);
-  M.box('black', 0.42, 0.09, 0.34, 0.035, [0, 1.475, 0.1], [0.04, 0, 0], false, (x, y, z) => [x, y > 0 ? y * (0.5 + (z + 0.17) * 1.8) : y, z]);
-  for (const z of [FZ - 0.5, RZ - 0.5]) M.box('trim', 0.26, 0.2, 0.014, 0.005, [0.98, 0.21, z], [0.08, 0, 0], true);
-  return { M, look: { z0: -2.12, len: 4.4, num: [0.47, 0.6, 215], head: [0.64, 0.69, 2.15], tail: [0.69, 0.79, -2.05], wing: [0.42, -0.3], duck: [0.46, -0.12], split: [0.01, -0.2], lines: 'rally' } };
-}
-
-export function buildBodies() {
+export function buildMuscle() {
   const P = (name, o) => new THREE.MeshPhysicalMaterial({ name, ...o });
   const mats = {
     paint: P('Paint 1', { color: 0x888888 }), black: P('Paint 2', { color: 0x0a0b0d }), glass: P('Glass', {}), trim: P('Trim', { color: 0x0b0c0e, roughness: 0.75, metalness: 0, side: THREE.DoubleSide }), seat: P('Interior', { color: 0x1c1f25, roughness: 0.85 }),
     steel: P('Steel', { color: 0xaab0b8, roughness: 0.22, metalness: 1 }), mirror: P('Mirror', { color: 0xffffff, roughness: 0.04, metalness: 1 }), lens: P('Lens', { color: 0x14171c, roughness: 0.08, metalness: 0.3, clearcoat: 1 }),
     head: P('Headlight', { color: 0xffffff }), tail: P('Brakelight', { color: 0x400000 }),
   };
-  return [muscle, rally].map((f) => { const { M, look } = f(); const g = M.build(mats); g.userData = look; return g; });
+  const { M, look } = muscle(), g = M.build(mats); g.userData = look; return g;
 }
