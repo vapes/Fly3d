@@ -12,12 +12,12 @@ export const clock = () => performance.timeOrigin + performance.now();
 
 export function connect({ onMessage, onLost, legacy, seed, virtual }) {
   if (SERVER_URL && !virtual) return remote(onMessage, onLost);
-  const KEY = 'night3d.server.v1';
+  const KEY = virtual ? 'night3d.test.v1' : 'night3d.server.v1';      // проверки (?hold) не трогают баланс игрока
   const storage = {
     load() { try { const d = JSON.parse(localStorage.getItem(KEY)); return d?.players ? d : null; } catch { return null; } },
     save(d) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* приватный режим: игра идёт без сохранения */ } },
   };
-  const server = createServer({ now: virtual || clock, storage, seed, legacy });
+  const server = createServer({ now: virtual || clock, storage, seed: virtual ? seed : null, legacy });      // повторяемые заезды — только в проверках
   // как в сети: сообщения — строки и приходят не мгновенно. В проверках с ручным временем — сразу
   const later = virtual ? (f) => f() : (f) => setTimeout(f, 0), got = (text) => later(() => onMessage(JSON.parse(text)));
   const link = server.join('local', got);

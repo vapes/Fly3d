@@ -5,7 +5,7 @@
 //
 // Игрок → сервер
 //   {type:'car',   car}                 машина из гаража; если она уже стоит в заезде, меняется и там
-//   {type:'bets',  round, seq, bets, slot}   все ставки игрока целиком: {w0: 25, s0: 25, s1: 5}.
+//   {type:'bets',  round, seq, bets, slot}   все ставки игрока целиком: {w0: 25, s0: 25, pile: 5}; виды и предел — в bets.js.
 //                                       slot — какую машину (0–2) заменить своей или null; на неё обязательны обе ставки: w и s
 //   {type:'topup'}                      пополнить пустой баланс
 // Сервер → игрок
@@ -16,11 +16,13 @@
 //   {type:'race',  now, race}           ставки закрыты: race = {id, startAt, resultAt, script, cars, bets, balance}
 //   {type:'result', now, result}        выплаты: {id, winner, wins, stake, total, balance, history, nextAt, replay} — replay: код для ссылки на повтор
 //   {type:'balance', now, balance}
-import { cardOf, drawOutcome, settle, randomSeed, BET_KEYS } from '../../oval/src/game.js';
+import { cardOf, drawOutcome, randomSeed } from '../../oval/src/game.js';
 import { planRace, encodeRace, playRace, setRules, FINISH_T } from '../../oval/src/race.js';
 import { clean, HOUSE, RULES, RISK } from './config.js';
 import { packReplay } from './replay.js';
+import { oddsTable, cleanBets, settle, factsOf } from './bets.js';
 
+const CARD = { pace: [1, 1, 1], risk: [RISK, RISK, RISK] }; CARD.odds = oddsTable(CARD.pace, CARD.risk);      // шансы равные и от круга к кругу не меняются
 export const BETS_S = 20, LIGHTS_S = 3.2, RESULT_S = 9, START_BALANCE = 1000;
 const r2 = (v) => Math.round(v * 100) / 100, sum = (b) => r2(Object.values(b || {}).reduce((a, v) => a + v, 0));
 
@@ -49,18 +51,18 @@ export function createServer({ now, storage, seed = null, legacy = {} }) {
   const resultFor = (id) => { const p = R.pay[id] || { wins: {}, total: 0 }; return { id: R.id, winner: R.script.winner, ...p, stake: sum(R.bets[id]), balance: player(id).balance, history: db.history, nextAt: R.nextAt, replay: R.replay || null }; };
 
   function open() {
-    n++; const base = seed != null ? seed + n - 1 : randomSeed(), { pace, risk, oddsWin, oddsSafe } = cardOf([1, 1, 1], [RISK, RISK, RISK]);
-    R = { id: (R?.id || 0) + 1, phase: 'bets', base, card: { pace, risk, oddsWin, oddsSafe }, grid: [0, 1, 2], closesAt: now() + BETS_S * 1000, bets: {},
+    n++; const base = seed != null ? seed + n - 1 : randomSeed(), { pace, risk } = CARD;
+    R = { id: (R?.id || 0) + 1, phase: 'bets', base, card: { pace, risk, odds: CARD.odds }, grid: [0, 1, 2], closesAt: now() + BETS_S * 1000, bets: {},
       cars: HOUSE.map((car) => ({ owner: null, car })) };
     save(); all((id) => ({ type: 'round', round: roundFor(id) }));
   }
   function race() {                                      // исход выбирается только сейчас, когда ставки уже не изменить
     const card = cardOf(R.card.pace, R.card.risk), outcome = drawOutcome(card, seed != null ? (R.base ^ 0x9e3779b9) >>> 0 : randomSeed());
     const s = seed != null ? R.base : randomSeed();
-    setRules(RULES); R.script = encodeRace(planRace(outcome, s, R.grid));
+    setRules(RULES); const plan = planRace(outcome, s, R.grid), facts = { ...outcome, ...factsOf(plan.story) }; R.script = encodeRace(plan);
     R.replay = packReplay({ id: R.id, seed: s, winner: outcome.winner, crashed: outcome.crashed, grid: R.grid, cars: R.cars.map((x) => (x.owner == null ? null : x.car)) });
     R.phase = 'race'; R.startAt = now() + LIGHTS_S * 1000; R.resultAt = R.startAt + playRace(R.script).wallAt(FINISH_T + 3.4) * 1000; R.pay = {};
-    for (const [id, b] of Object.entries(R.bets)) { player(id).balance = r2(player(id).balance - sum(b)); R.pay[id] = settle(card, b, outcome); }
+    for (const [id, b] of Object.entries(R.bets)) { player(id).balance = r2(player(id).balance - sum(b)); R.pay[id] = settle(R.card.odds, b, facts); }
     save(); all((id) => ({ type: 'race', race: raceFor(id) }));
   }
   function result() {
@@ -71,6 +73,8 @@ export function createServer({ now, storage, seed = null, legacy = {} }) {
   const due = () => (R.phase === 'bets' ? R.closesAt : R.phase === 'race' ? R.resultAt : R.nextAt);
   const next = () => (R.phase === 'bets' ? race() : R.phase === 'race' ? result() : open());
 
+  // Круг, сохранённый прошлой версией игры: коэффициентов в нём ещё нет, а дробные ставки больше не принимаются
+  if (R && !R.card.odds) { R.card.odds = CARD.odds; if (R.phase === 'bets') R.bets = {}; }
   // Сохранённый круг: место без обеих ставок возвращается постоянной машине
   R?.cars.forEach((x, i) => { const b = R.bets[x.owner]; if (x.owner == null || (R.phase === 'bets' && !(b?.['w' + i] && b?.['s' + i]))) vacate(i); else x.car = clean(x.car); });
   // После перезапуска гонка продолжается. Если она закончилась без нас — выплаты начисляются, а неразыгранные ставки ничего не стоят
@@ -84,8 +88,7 @@ export function createServer({ now, storage, seed = null, legacy = {} }) {
       save();
     },
     bets(c, m) {
-      const p = player(c.id), b = {}; let ok = R.phase === 'bets' && m.round === R.id && !!m.bets && typeof m.bets === 'object';
-      if (ok) for (const k of BET_KEYS) { const v = m.bets[k]; if (v == null) continue; if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) ok = false; else if (r2(v) > 0) b[k] = r2(v); }
+      const p = player(c.id), b = cleanBets(m.bets); let ok = R.phase === 'bets' && m.round === R.id && !!b;
       if (ok && sum(b) > p.balance) ok = false;
       const slot = m.slot ?? null;
       if (ok && slot !== null) ok = [0, 1, 2].includes(slot) && (R.cars[slot].owner ?? c.id) === c.id && !!b['w' + slot] && !!b['s' + slot];

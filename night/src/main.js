@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CHIPS, BET_KEYS, oddsFor } from '../../oval/src/game.js';
+import { CHIPS} from '../../oval/src/game.js';
+import { BET_KEYS, cleanBets, SPECIAL, MAX_BET, combos, carOf, known } from './bets.js';
 import { playRace, setRules, LAPS, FINISH_T, END_T, TOTAL, V, GRID, STAGGER } from '../../oval/src/race.js';
 import { trackAt, LAP, OUT, IN, R, HALF } from '../../oval/src/track.js';
 import { loadTextures } from '../../oval/src/world.js';
@@ -26,7 +27,7 @@ const KEY = 'night3d.v1';
 let store = {};                  // в браузере остаются только машина и удобства; баланс, ставки и история — на сервере
 try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { store = {}; }
 store.chip = CHIPS.includes(store.chip) ? store.chip : 25;
-store.last ??= {};
+store.last = cleanBets(store.last) ?? {};
 store.car = clean(store.car);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* приватный режим */ } };
 
@@ -103,18 +104,25 @@ function follow() {
 const vars = (c) => `--c:${c.css};--ink:${c.ink}`;
 const num = (c) => `<span class="num" style="${vars(c)}">${c.num}</span>`;
 const title = (i) => `№${CARS[i].num} «${CARS[i].name}»`;
-const betName = (k) => (k[0] === 'w' ? 'придёт первой' : 'финиширует');
+const NAMES = { all: ['Все доедут', 'Все доедут'], two: ['Сойдут две', 'Сойдут две'], pile: ['Столкновение', 'Столкновение'], hurt: ['Победит пострадавшая', 'Победит битая'] };      // полное и короткое, для телефона
+const betName = (k) => (NAMES[k] ? NAMES[k][0] : k[0] === 'c' ? `первая, а №${CARS[+k[2]].num} сойдёт` : k[0] === 'w' ? 'придёт первой' : 'финиширует');
+const betOn = (i) => BET_KEYS.some((k) => carOf(k) === i && bets[k]);
+let combo = false;               // что на карточках: ставки на машину или комбо и события
+const betBtn = (k, label) => `<button class="bet" data-k="${k}"><span>${label}</span><b>x${card.odds[k].toFixed(2)}</b><em></em></button>`;
+function showCombo(v) { combo = v; sfx.click(); renderCards(); updateUI(); shownSec = null; }
+[...$('bet-tabs').children].forEach((b, i) => { b.onclick = () => showCombo(!!i); });
 function renderCards() {
   const old = document.activeElement, focus = $('cards').contains(old) ? (old.dataset.k ? `[data-k="${old.dataset.k}"]` : `[data-slot="${old.dataset.slot}"]`) : null;
+  [...$('bet-tabs').children].forEach((b, i) => b.setAttribute('aria-pressed', combo === !!i)); document.body.classList.toggle('combo', combo);
   $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
     <header><b>${c.num}</b><span>${c.name}${c.mine ? '<small>ваша</small>' : ''}</span></header>
-    <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Финиширует'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div>
-    <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`).join('');
+    ${combo ? `<p>придёт первой, а</p><div class="bets">${combos(i).map((k) => betBtn(k, `№${CARS[+k[2]].num} сойдёт`)).join('')}</div></section>` : `<div class="bets">${betBtn('w' + i, 'Придёт первой')}${betBtn('s' + i, 'Финиширует')}</div>
+    <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`}`).join('') + (combo ? `<div id="special">${SPECIAL.map((k) => betBtn(k, `<i>${NAMES[k][0]}</i><i>${NAMES[k][1]}</i>`)).join('')}</div>` : '');
   for (const b of $('cards').querySelectorAll('.swap')) b.onclick = () => (slot === +b.dataset.slot ? withdraw() : enter(+b.dataset.slot));
   if (focus) $('cards').querySelector(focus)?.focus();
   for (const b of $('cards').querySelectorAll('.bet')) {
     b.addEventListener('click', () => place(b.dataset.k));
-    b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state !== 'bet') return; if (slot === +b.dataset.k[1]) withdraw(); else { delete bets[b.dataset.k]; sendBets(); } });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (state !== 'bet') return; if (slot != null && ['w' + slot, 's' + slot].includes(b.dataset.k)) withdraw(); else { delete bets[b.dataset.k]; sendBets(); } });
   }
 }
 const CHIP_CSS = { 1: '#7b8696', 5: '#d92a26', 25: '#1f8a4c', 100: '#22262d', 500: '#7a35b8' };
@@ -123,17 +131,18 @@ for (const b of $('chips').children) b.addEventListener('click', () => { store.c
 
 function place(k) {
   if (state !== 'bet') return;
-  const left = round2(balance - total()), add = Math.min(store.chip, left);
+  const left = Math.floor(balance - total()), room = MAX_BET - (bets[k] || 0), add = Math.min(store.chip, left, room);
+  if (room <= 0) { banner(`Предел ставки — ${MAX_BET.toLocaleString('ru-RU')}`, 'bad', 1.6); return; }
   if (add <= 0) { banner('Не хватает кредитов', 'bad', 1.4); return; }
   bets[k] = round2((bets[k] || 0) + add);
   sfx.chip(); sendBets();
 }
 // Заменить машину своей. Вместе с ней ставятся обе ставки: придёт первой и финиширует. При пересадке ставки едут следом
-const autoStake = (left, n) => Math.min(store.chip, Math.floor((left / n) * 100 + 1e-6) / 100);
+const autoStake = (left, n) => Math.min(store.chip, Math.floor(left / n + 1e-6));      // ставки только целые
 function enter(i) {
   if (state !== 'bet' || round.cars[i].taken) return;
   const b = { ...bets };
-  if (slot != null) for (const k of ['w', 's']) { b[k + i] = round2((b[k + i] || 0) + b[k + slot]); delete b[k + slot]; }
+  if (slot != null) for (const k of ['w', 's']) { b[k + i] = Math.min(MAX_BET, (b[k + i] || 0) + b[k + slot]); delete b[k + slot]; }
   const miss = ['w' + i, 's' + i].filter((k) => !b[k]), left = balance - Object.values(b).reduce((a, v) => a + v, 0), each = autoStake(left, miss.length);
   if (miss.length && !(each > 0)) { banner('Не хватает кредитов на две ставки', 'bad', 1.8); return; }
   for (const k of miss) b[k] = each;
@@ -156,7 +165,8 @@ function updateUI() {
     b.classList.toggle('has', !!v);
     b.querySelector('em').textContent = v ? v.toLocaleString('ru-RU') : '';
   }
-  [...$('cards').children].forEach((e, i) => e.classList.toggle('bet-on', !!(bets['w' + i] || bets['s' + i])));
+  [...$('cards').querySelectorAll('.car')].forEach((e, i) => e.classList.toggle('bet-on', betOn(i)));
+  [...$('bet-tabs').children].forEach((b, i) => { const v = BET_KEYS.reduce((a, k) => a + (/^[ws]\d/.test(k) === !i && bets[k] || 0), 0); b.querySelector('em').textContent = v ? v.toLocaleString('ru-RU') : ''; });
 }
 function renderHistory() {
   $('history').innerHTML = history.length ? '<span>Побеждали</span>' + history.slice(0, innerWidth < 760 ? 6 : 10).map((c) => num(face(clean(c)))).join('') : '';
@@ -239,10 +249,11 @@ $('g-done').onclick = () => openGarage(false);
 // ================= Ход гонки =================
 // Гонка идёт по часам сервера: сценарий даёт положение машин в любую секунду, поэтому подключиться можно и посередине
 function watch() {
-  plan = playRace(race.script); evI = 0; lastOrder = ''; wall = (now() - race.startAt) / 1000; state = wall < 0 ? 'lights' : 'race';
+  plan = playRace(race.script); evI = 0; facts = { out: [false, false, false], home: [false, false, false], hurt: [false, false, false], winner: null, pile: false }; lastOrder = ''; wall = (now() - race.startAt) / 1000; state = wall < 0 ? 'lights' : 'race';
   document.body.classList.add('racing');
-  $('mybets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => `<div class="tag" data-k="${k}">${num(CARS[+k[1]])}<span><strong>${CARS[+k[1]].name}</strong> ${betName(k)}</span><b>${bets[k].toLocaleString('ru-RU')} × ${oddsFor(card, k).toFixed(2)}</b></div>`).join('');
-  $('stand').innerHTML = CARS.map((c, i) => `<li data-i="${i}" class="${bets['w' + i] || bets['s' + i] ? 'bet-on' : ''}"><b></b>${num(c)}<span>${c.name}</span><span class="gap"></span></li>`).join('');
+  $('mybets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => `<div class="tag" data-k="${k}">${carOf(k) == null ? '' : num(CARS[carOf(k)])}<span>${carOf(k) == null ? '' : `<strong>${CARS[carOf(k)].name}</strong> `}${betName(k)}</span><b>${bets[k].toLocaleString('ru-RU')} × ${card.odds[k].toFixed(2)}</b></div>`).join('');
+  $('mybets').classList.toggle('many', $('mybets').children.length > 4);
+  $('stand').innerHTML = CARS.map((c, i) => `<li data-i="${i}" class="${betOn(i) ? 'bet-on' : ''}"><b></b>${num(c)}<span>${c.name}</span><span class="gap"></span></li>`).join('');
   showCam(); if (wall > 0.5) skipTo(); updateUI(); updateTower(true);
 }
 // пропустить то, что не увидели (вкладка была скрыта, вошли посреди гонки): последствия есть, взрывов и звуков нет
@@ -250,7 +261,15 @@ function skipTo() {
   t = Math.max(0, plan.raceAt(wall)); while (evI < plan.events.length && plan.events[evI].t <= t) onEvent(plan.events[evI++], true);
   smoke.clear(); fire.clear(); bits.clear(); debris.flat().forEach((d) => { d.o.visible = false; }); shot = null; shake = 0; cutNow = true;
 }
-const tagState = (k, cls) => $('mybets').querySelector(`[data-k="${k}"]`)?.classList.add(cls);
+// что уже видно на трассе: по этому отмечаются сыгравшие и проигравшие ставки
+let facts;
+function noteFact(e) {
+  if (['stall', 'hit', 'bump'].includes(e.type)) facts.out[e.car] = true;
+  if (e.type === 'bump') facts.out[e.by] = facts.pile = true;
+  if (e.type === 'dent' || e.type === 'spin') facts.hurt[e.car] = true;
+  if (e.type === 'cross') { facts.home[e.car] = true; if (e.car === plan.winner) facts.winner = e.car; }
+  for (const el of $('mybets').children) { const r = known(el.dataset.k, facts); if (r != null) el.classList.add(r ? 'won' : 'dead'); }
+}
 
 const _w = new THREE.Vector3();
 function scatter(car, w) {                               // разлетаются колесо и куски кузова
@@ -264,20 +283,19 @@ function scatter(car, w) {                               // разлетаютс
   });
 }
 function onEvent(e, quiet) {
-  const p = pose[e.car];
+  const p = pose[e.car]; noteFact(e);
   if (quiet) {
-    if (e.type === 'hit') { cars[e.car].crumple(e.car * 3 + race.id); cars[e.car].wheels[plan.wreck[e.car].side > 0 ? 1 : 0].visible = false; for (const k of ['w', 's']) tagState(k + e.car, 'dead'); }
-    if (e.type === 'bump') for (const i of [e.car, e.by]) { cars[i].crumple(i * 3 + race.id); for (const k of ['w', 's']) tagState(k + i, 'dead'); }
+    if (e.type === 'hit') { cars[e.car].crumple(e.car * 3 + race.id); cars[e.car].wheels[plan.wreck[e.car].side > 0 ? 1 : 0].visible = false; }
+    if (e.type === 'bump') for (const i of [e.car, e.by]) { cars[i].crumple(i * 3 + race.id); }
     if (e.type === 'dent') cars[e.car].dent(e.car * 3 + race.id);
-    if (e.type === 'stall') { cars[e.car].lamps(0.12, 0.1); for (const k of ['w', 's']) tagState(k + e.car, 'dead'); }
-    if (e.type === 'cross') { tagState('s' + e.car, 'won'); if (e.car === plan.winner) CARS.forEach((_, i) => tagState('w' + i, i === plan.winner ? 'won' : 'dead')); }
+    if (e.type === 'stall') { cars[e.car].lamps(0.12, 0.1); }
     return;
   }
   if (e.type === 'slip') sfx.screech(0.6);
   if (e.type === 'blow') { sfx.blow(); }
   if (e.type === 'stall') {
     sfx.blow(); cars[e.car].lamps(0.12, 0.1); banner(`Не завелась! ${title(e.car)}`, 'bad', 3);
-    for (const k of ['w', 's']) tagState(k + e.car, 'dead');
+   
   }
   // отказали тормоза: до самого удара неизвестно, чем кончится
   if (e.type === 'brakes') { sfx.screech(1); banner(`Отказали тормоза! ${title(e.car)}`, 'bad', 1.4); shot = { mode: 'wall', car: e.car, until: t + 3.6 }; }
@@ -292,7 +310,7 @@ function onEvent(e, quiet) {
   if (e.type === 'skid') { sfx.screech(1); shot = { mode: 'pile', car: e.car, by: e.by, until: t + 2.5 }; }
   if (e.type === 'bump') {
     sfx.crash(); shake = 1; banner(`Столкновение! №${CARS[e.car].num} и №${CARS[e.by].num}`, 'bad', 3);
-    for (const i of [e.car, e.by]) { cars[i].crumple(i * 3 + race.id); for (const k of ['w', 's']) tagState(k + i, 'dead'); scatter(i, plan.wreck[i]); }
+    for (const i of [e.car, e.by]) { cars[i].crumple(i * 3 + race.id); scatter(i, plan.wreck[i]); }
     _w.copy(pose[e.car].pos).lerp(pose[e.by].pos, 0.5); for (let i = 0; i < 60; i++) spark(_w, p.vel, 0xffc46a, 1.2);
   }
   if (e.type === 'hit' && plan.wreck[e.car].kind === 'pile') { sfx.land(); shake = Math.max(shake, 0.6); for (let i = 0; i < 20; i++) { spark(p.pos, p.vel, 0xffc46a, 0.9); if (plan.wreck[e.car].side < 0) dust(p.pos, p.vel); } }
@@ -301,7 +319,7 @@ function onEvent(e, quiet) {
     sfx.crash();
     cars[e.car].crumple(e.car * 3 + race.id);
     banner(`Авария! ${title(e.car)}`, 'bad', 2.6);
-    for (const k of ['w', 's']) tagState(k + e.car, 'dead');
+   
     shake = 1;
     shot = { mode: 'wreck', car: e.car, until: t + 4.3, seed: Math.random() };
     for (let i = 0; i < 46; i++) spark(p.pos, p.vel, w.side > 0 ? 0xffc46a : 0xc99a5a, 1);
@@ -315,9 +333,7 @@ function onEvent(e, quiet) {
     shot = { mode: 'finish', until: t + 2.6 };
     trackAt(6, 0, T);
     for (let i = 0; i < 260; i++) confetti(T);
-    CARS.forEach((_, i) => tagState('w' + i, i === plan.winner ? 'won' : 'dead'));
   }
-  if (e.type === 'cross') tagState('s' + e.car, 'won');
 }
 
 // ---------- повтор и ссылка на него
@@ -349,7 +365,7 @@ function finish() {
   $('res-bets').hidden = $('res-total').hidden = !total();
   $('res-bets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => {
     const w = k in result.wins;
-    return `<div class="rb ${w ? 'win' : 'lose'}"><span>№${CARS[+k[1]].num} ${betName(k)}, ${bets[k].toLocaleString('ru-RU')} × ${oddsFor(card, k).toFixed(2)}</span><b>${w ? '+' + fmt(result.wins[k]) : 'мимо'}</b></div>`;
+    return `<div class="rb ${w ? 'win' : 'lose'}"><span>${carOf(k) == null ? '' : `№${CARS[carOf(k)].num} `}${betName(k)}, ${bets[k].toLocaleString('ru-RU')} × ${card.odds[k].toFixed(2)}</span><b>${w ? '+' + fmt(result.wins[k]) : 'мимо'}</b></div>`;
   }).join('');
   const r = $('res-total');
   const net = round2(result.total - total());

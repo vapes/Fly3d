@@ -21,7 +21,7 @@ export let GRID = STAGGER;
 // Правила гонки. «Большой овал» едет 3 круга со старта друг за другом, «Ночной» — 2 круга со старта в линию:
 // он вызывает setRules перед расчётом, а playRace берёт правила из сценария
 export let LAPS, TOTAL, FINISH_T, END_T;
-let CASES = false;               // особые случаи: true — не завелась на старте, занесло и ударили сзади; 2 — ещё отказ тормозов, разворот от толчка и удар о стену, после которого едут дальше
+let CASES = false;               // особые случаи: true — не завелась на старте, занесло и ударили сзади; 2 — ещё отказ тормозов, разворот от толчка и удар о стену, после которого едут дальше; 3 — то же, но шансы историй точные (на них ставят)
 export function setRules({ laps = OVAL_LAPS, line = false, cases = false } = {}) {
   GRID = line ? ROW : STAGGER; CASES = cases;
   const n = laps; if (n === LAPS) return; LAPS = n; TOTAL = n * LAP;
@@ -38,6 +38,12 @@ function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math
 export function gridOrder(seed) { return shuffle([0, 1, 2], rng(seed ^ 0x51ab)); }
 
 export function planRace(outcome, seed, grid = [0, 1, 2]) {
+  if (CASES > 2) {                           // на историю сделаны ставки: подменять её нельзя, поэтому ищем план, пока не найдём
+    const story = pickStory3(outcome, rng((seed ^ 0x3c6ef372) >>> 0));
+    for (let k = 0; k < 5000; k++) { if (k === 40) story.ahead = true;      // лидер о стену или последняя — на ставки не влияет, а с лидером план находится быстрее
+      const p = attempt(outcome, rng((seed + k * 7919) >>> 0), grid, story); if (p) { p.tries = k + 1; p.story = story; return p; } }
+    throw new Error('не удалось построить гонку');
+  }
   const story = CASES ? (CASES > 1 ? pickStory2 : pickStory)(outcome.crashed, rng((seed ^ 0x3c6ef372) >>> 0)) : {};
   for (let k = 0; k < 500; k++) {
     const p = attempt(outcome, rng((seed + k * 7919) >>> 0), grid, k < 300 ? story : {});
@@ -63,6 +69,20 @@ function pickCase(crashed, r) {
   if (!out.length) return x < 0.8 ? { inc } : {};
   return x < 0.2 ? { stall: one } : { brakes: x < 0.55 ? one : -1, inc: r() < 0.4 ? inc : null };
 }
+// Все истории гонки при известном исходе, с точными вероятностями. По этому же списку считаются коэффициенты (night/src/bets.js):
+// меняете доли здесь — ставки пересчитаются сами. who — кто пострадает, но поедет дальше
+export function stories({ crashed, winner }) {
+  const out = [0, 1, 2].filter((i) => crashed[i]), ok = [0, 1, 2].filter((i) => !crashed[i]), each = (list, p, f) => list.map((i) => ({ p: p / list.length, ...f(i) }));
+  const hurt = (p, more = {}) => ['dent', 'spin'].flatMap((inc) => each(ok, p / 2, (who) => ({ ...more, inc, who })));
+  if (!out.length) return [{ p: 0.2 }, ...hurt(0.8)];
+  if (out.length === 1) return [{ p: 0.2, stall: out[0] }, { p: 0.21, brakes: out[0] }, ...hurt(0.14, { brakes: out[0] }), { p: 0.27 }, ...hurt(0.18)];
+  return [{ p: 0.2, pile: true }, { p: 0.1, pile: true, last: true }, { p: 0.27, pile: true, last: true, inc: 'dent', who: winner }, { p: 0.13, pile: true, last: true, inc: 'spin', who: winner },
+    ...each(out, 0.12, (stall) => ({ stall })), ...each(out, 0.12, (brakes) => ({ brakes })), { p: 0.06 }];
+}
+export function pickStory3(outcome, r) {
+  let x = r(); const list = stories(outcome), { p, ...s } = list.find((s) => (x -= s.p) < 0) ?? list[list.length - 1];
+  return { ...s, ahead: r() < 0.5 };
+}
 const HITCH = 48, HALF_LAP = 2 * HALF + TURN;                 // кадров на сближение перед толчком; прямая с виражом
 const fromTurn = (s) => (((s - 200) % HALF_LAP) + HALF_LAP) % HALF_LAP;      // сколько проехали от начала ближайшего виража (оно на 200 м от старта)
 const SKID = 90;                 // кадров от начала заноса до удара
@@ -87,7 +107,7 @@ function attempt(outcome, r, grid, { stall = -1, pile = false, last = false, bra
     return -19 + r() * 21;
   }));
   // перед толчком задняя сидит на хвосте, а третья — впереди них
-  if (incKind === 'spin') { const car = last ? winner : shuffle([0, 1, 2].filter((i) => !crashed[i]), r)[0], [by, c] = shuffle([0, 1, 2].filter((i) => i !== car), r), x = -8 - r() * 3, gap = 9 + r() * 3; for (const k of [2, 3]) { keys[car][k] = x; keys[by][k] = x - gap; keys[c][k] = 3 + r() * 4; } }
+  if (incKind === 'spin') { const car = CASES > 2 ? who : last ? winner : shuffle([0, 1, 2].filter((i) => !crashed[i]), r)[0], [by, c] = shuffle([0, 1, 2].filter((i) => i !== car), r), x = -8 - r() * 3, gap = 9 + r() * 3; for (const k of [2, 3]) { keys[car][k] = x; keys[by][k] = x - gap; keys[c][k] = 3 + r() * 4; } }
   // перед столкновением двое идут друг за другом, третья — впереди них
   const pair = pile ? shuffle([0, 1, 2].filter((i) => crashed[i]), r) : [], k0 = !pile ? 0 : last && incKind ? n - 3 : 2 + Math.floor(r() * (n - 4));
   // бьётся о стену лидер или последняя: рядом никого, а лидер откатывается на третье место
@@ -156,7 +176,7 @@ function attempt(outcome, r, grid, { stall = -1, pile = false, last = false, bra
         if (can.length) { const car = who; inc = { kind: 'dent', car, by: -1, t, lag: 0.55, lose: 32 + r() * 10, push: 0, l0: L[car] }; }
       }
       // толкают на прямой: разворачивает, выносит на траву, и машина возвращается на трассу
-      const u = fromTurn(P[0]); if (incKind === 'spin' && u > TURN - 90 && u < TURN + 10) for (const car of last ? [winner] : shuffle([0, 1, 2], r)) for (let by = 0; by < 3 && !inc; by++) {
+      const u = fromTurn(P[0]); if (incKind === 'spin' && u > TURN - 90 && u < TURN + 10) for (const car of CASES > 2 ? [who] : last ? [winner] : shuffle([0, 1, 2], r)) for (let by = 0; by < 3 && !inc; by++) {
         const at = t + HITCH * DT, gap = dAt(car, at) - dAt(by, at) - 4.5, c = 3 - car - by;
         if (by === car || crashed[car] || wreck[by] || wreck[car] || want[by] < t + 6 && !pile || P[car] - P[by] < 6 || gap < 1 || gap > 13 || L[car] > 1.8) continue;
         if (!wreck[c] && P[c] - P[car] < 8 && P[by] - P[c] < 8) continue;
@@ -317,7 +337,7 @@ function playable(plan, path) {
   };
   // место в гонке: порядок в момент t
   plan.standings = (t) => [0, 1, 2].map((i) => ({ i, s: plan.sample(i, t).s, out: !!(wreck[i] && t >= (wreck[i].out ?? wreck[i].t)), t: wreck[i]?.t, cross: cross[i] <= t ? cross[i] : Infinity }))
-    .sort((a, b) => a.out - b.out || (a.out ? b.t - a.t : a.cross !== b.cross ? a.cross - b.cross : b.s - a.s));
+    .sort((a, b) => a.out - b.out || (a.out ? b.t - a.t || b.s - a.s : a.cross !== b.cross ? a.cross - b.cross : b.s - a.s));
   // итог: доехавшие по времени, потом разбившиеся — кто позже вылетел, тот выше
   plan.order = plan.standings(END_T).map((x) => x.i);
   return plan;
