@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHIPS} from '../../oval/src/game.js';
-import { BET_KEYS, cleanBets, SPECIAL, MAX_BET, combos, carOf, known } from './bets.js';
+import { BET_KEYS, cleanBets, SPECIAL, MAX_BET, carOf, known } from './bets.js';
 import { playRace, setRules, LAPS, FINISH_T, END_T, TOTAL, V, GRID, STAGGER } from '../../oval/src/race.js';
 import { trackAt, LAP, OUT, IN, R, HALF } from '../../oval/src/track.js';
 import { loadTextures } from '../../oval/src/world.js';
@@ -105,19 +105,15 @@ const vars = (c) => `--c:${c.css};--ink:${c.ink}`;
 const num = (c) => `<span class="num" style="${vars(c)}">${c.num}</span>`;
 const title = (i) => `№${CARS[i].num} «${CARS[i].name}»`;
 const NAMES = { all: ['Все доедут', 'Все доедут'], two: ['Сойдут две', 'Сойдут две'], pile: ['Столкновение', 'Столкновение'], hurt: ['Победит пострадавшая', 'Победит битая'] };      // полное и короткое, для телефона
-const betName = (k) => (NAMES[k] ? NAMES[k][0] : k[0] === 'c' ? `первая, а №${CARS[+k[2]].num} сойдёт` : k[0] === 'w' ? 'придёт первой' : 'финиширует');
+const betName = (k) => (NAMES[k] ? NAMES[k][0] : k[0] === 'w' ? 'придёт первой' : 'финиширует');
 const betOn = (i) => BET_KEYS.some((k) => carOf(k) === i && bets[k]);
-let combo = false;               // что на карточках: ставки на машину или комбо и события
 const betBtn = (k, label) => `<button class="bet" data-k="${k}"><span>${label}</span><b>x${card.odds[k].toFixed(2)}</b><em></em></button>`;
-function showCombo(v) { combo = v; sfx.click(); renderCards(); updateUI(); shownSec = null; }
-[...$('bet-tabs').children].forEach((b, i) => { b.onclick = () => showCombo(!!i); });
 function renderCards() {
   const old = document.activeElement, focus = $('cards').contains(old) ? (old.dataset.k ? `[data-k="${old.dataset.k}"]` : `[data-slot="${old.dataset.slot}"]`) : null;
-  [...$('bet-tabs').children].forEach((b, i) => b.setAttribute('aria-pressed', combo === !!i)); document.body.classList.toggle('combo', combo);
   $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
     <header><b>${c.num}</b><span>${c.name}${c.mine ? '<small>ваша</small>' : ''}</span></header>
-    ${combo ? `<p>придёт первой, а</p><div class="bets">${combos(i).map((k) => betBtn(k, `№${CARS[+k[2]].num} сойдёт`)).join('')}</div></section>` : `<div class="bets">${betBtn('w' + i, 'Придёт первой')}${betBtn('s' + i, 'Финиширует')}</div>
-    <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`}`).join('') + (combo ? `<div id="special">${SPECIAL.map((k) => betBtn(k, `<i>${NAMES[k][0]}</i><i>${NAMES[k][1]}</i>`)).join('')}</div>` : '');
+    <div class="bets">${betBtn('w' + i, 'Придёт первой')}${betBtn('s' + i, 'Финиширует')}</div>
+    <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`).join('') + `<div id="special">${SPECIAL.map((k) => betBtn(k, `<i>${NAMES[k][0]}</i><i>${NAMES[k][1]}</i>`)).join('')}</div>`;
   for (const b of $('cards').querySelectorAll('.swap')) b.onclick = () => (slot === +b.dataset.slot ? withdraw() : enter(+b.dataset.slot));
   if (focus) $('cards').querySelector(focus)?.focus();
   for (const b of $('cards').querySelectorAll('.bet')) {
@@ -166,7 +162,6 @@ function updateUI() {
     b.querySelector('em').textContent = v ? v.toLocaleString('ru-RU') : '';
   }
   [...$('cards').querySelectorAll('.car')].forEach((e, i) => e.classList.toggle('bet-on', betOn(i)));
-  [...$('bet-tabs').children].forEach((b, i) => { const v = BET_KEYS.reduce((a, k) => a + (/^[ws]\d/.test(k) === !i && bets[k] || 0), 0); b.querySelector('em').textContent = v ? v.toLocaleString('ru-RU') : ''; });
 }
 function renderHistory() {
   $('history').innerHTML = history.length ? '<span>Побеждали</span>' + history.slice(0, innerWidth < 760 ? 6 : 10).map((c) => num(face(clean(c)))).join('') : '';

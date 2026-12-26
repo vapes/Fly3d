@@ -76,17 +76,17 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   { const again = player(boot(), 'a'); if (mine(again) !== 0 || again.round.cars[0].car.name !== 'Стрела') fail('машина потеряна после перезапуска'); }
   srv.skip(); if (!a.race.cars[0].mine || a.race.cars[0].car.name !== 'Стрела' || a.balance !== 989) fail('гонка со своей машиной'); srv.skip();
   if (a.result.history[0].name !== a.race.cars[a.result.winner].car.name) fail('в истории не тот победитель'); srv.skip(); if (names(a) !== house) fail('машина осталась на следующую гонку');
-  for (const m of ['w', 's', 'c']) if (new Set(BET_KEYS.filter((k) => k[0] === m && !SPECIAL.includes(k)).map((k) => a.round.card.odds[k])).size !== 1) fail('шансы у машин разные');
+  for (const m of ['w', 's']) if (new Set(BET_KEYS.filter((k) => k[0] === m && !SPECIAL.includes(k)).map((k) => a.round.card.odds[k])).size !== 1) fail('шансы у машин разные');
   // тысяча гонок: деньги сходятся до копейки
   let staked = 0, paid = 0, tapes = 0; const won = [0, 0, 0], odd = { stall: 0, pile: 0, brakes: 0, spin: 0, dent: 0, saved: 0 };
   for (let k = 0; k < 1000; k++) {
-    const before = a.balance, bets = { ['w' + (k % 3)]: 1, ['s' + ((k + 1) % 3)]: 2, ['c' + (k % 3) + ((k + 1 + (k >> 2) % 2) % 3)]: 1, [SPECIAL[k % 4]]: 3 }; a.send({ type: 'bets', round: a.round.id, seq: 9, bets }); if (!a.last.ok) fail('ставка не принята');
-    srv.skip(); if (!near(a.balance, before - 7)) fail('ставка списана неверно'); srv.skip();
+    const before = a.balance, bets = { ['w' + (k % 3)]: 1, ['s' + ((k + 1) % 3)]: 2, [SPECIAL[k % 4]]: 3 }; a.send({ type: 'bets', round: a.round.id, seq: 9, bets }); if (!a.last.ok) fail('ставка не принята');
+    srv.skip(); if (!near(a.balance, before - 6)) fail('ставка списана неверно'); srv.skip();
     if (k % 5 === 0) {
       const tape = unpackReplay(a.result.replay); if (!tape || !same(tape.script, a.race.script) || !same(tape.cars.map((x) => x.car), a.race.cars.map((x) => x.car))) fail('повтор не совпал с гонкой'); tapes++;
     }
     const o = a.race.script; won[o.winner]++; o.wreck.forEach((w) => { if (w?.kind) odd[w.kind]++; }); const inc = o.slips.find((x) => x.kind); if (inc) { odd[inc.kind]++; if (inc.car === o.winner && o.wreck.filter((w) => w?.kind === 'pile').length === 2) odd.saved++; } const shown = { ...o, pile: o.wreck.some((w) => w?.kind === 'pile'), hurt: inc?.car }, want = Math.round(100 * Object.entries(bets).reduce((x, [key, v]) => x + (isWin(key, shown) ? v * a.race.card.odds[key] : 0), 0)) / 100;
-    if (!near(a.result.total, want) || !near(a.balance, before - 7 + want)) fail('выплата неверна'); staked += 7; paid += want; srv.skip();
+    if (!near(a.result.total, want) || !near(a.balance, before - 6 + want)) fail('выплата неверна'); staked += 6; paid += want; srv.skip();
   }
   if (b.balance !== 1000) fail('чужие ставки задели другого игрока');
   // перезапуск посреди гонки: та же гонка, ставка не потеряна
@@ -98,6 +98,8 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   a3.send({ type: 'bets', round: a3.round.id, seq: 1, bets: { w0: 5 } });
   time += 5000; const s5 = boot(), a5 = player(s5, 'a'); if (a5.log[0] !== 'hello' || a5.last.bets === undefined) fail('нет приветствия');
   time += 60000; const a6 = player(boot(), 'a'); if (!near(a6.balance, a3.balance)) fail('неразыгранная ставка списана');
+  // ставка, которой больше нет, из сохранённого круга снимается без списания
+  { const d = JSON.parse(disk); d.round.bets.a = { c01: 50, w0: 5 }; disk = JSON.stringify(d); const x = player(boot(), 'a'); if (!same(x.last.bets, { w0: 5 }) || !near(x.balance, a6.balance)) fail('убранная ставка осталась'); }
   console.log(`повторы: ${tapes} гонок по ссылке совпали, OK`);
   console.log(`победы: ${won.join(' / ')}; не завелась ${odd.stall}, столкновений ${odd.pile / 2}, удар о стену насмерть ${odd.brakes}, помята и едет ${odd.dent}, разворот ${odd.spin}, пострадала, но выиграла после чужого столкновения ${odd.saved}`);
   console.log(`сервер: 1000 гонок, возврат ${((100 * paid) / staked).toFixed(1)}%, сценарий ${(script.length / 1024).toFixed(0)} КБ, OK`);

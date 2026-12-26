@@ -75,6 +75,8 @@ export function createServer({ now, storage, seed = null, legacy = {} }) {
 
   // Круг, сохранённый прошлой версией игры: коэффициентов в нём ещё нет, а дробные ставки больше не принимаются
   if (R && !R.card.odds) { R.card.odds = CARD.odds; if (R.phase === 'bets') R.bets = {}; }
+  // ставки, которых больше нет, снимаются; их цена ещё не списана
+  if (R?.phase === 'bets') for (const id in R.bets) R.bets[id] = cleanBets(R.bets[id]) ?? {};
   // Сохранённый круг: место без обеих ставок возвращается постоянной машине
   R?.cars.forEach((x, i) => { const b = R.bets[x.owner]; if (x.owner == null || (R.phase === 'bets' && !(b?.['w' + i] && b?.['s' + i]))) vacate(i); else x.car = clean(x.car); });
   // После перезапуска гонка продолжается. Если она закончилась без нас — выплаты начисляются, а неразыгранные ставки ничего не стоят

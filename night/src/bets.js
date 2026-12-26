@@ -1,13 +1,12 @@
 // Ставки: какие бывают, коэффициенты и выплаты. Шанс каждой ставки — точная сумма по всем исходам и историям гонки,
-// поэтому и у составных ставок возврат такой же, как у простых. Перемножать коэффициенты нельзя: события зависят друг от друга.
+// поэтому возврат у всех одинаковый. Если появятся составные ставки, коэффициенты перемножать нельзя: события зависят друг от друга.
 import { outcomes, TARGET } from '../../oval/src/game.js';
 import { stories } from '../../oval/src/race.js';
 
-const pairs = [0, 1, 2].flatMap((a) => [0, 1, 2].filter((b) => b !== a).map((b) => 'c' + a + b));
-// w0 — придёт первой, s0 — финиширует, c01 — нулевая первая, а первая сойдёт; остальные — про гонку целиком
-export const SPECIAL = ['all', 'two', 'pile', 'hurt'], BET_KEYS = ['w0', 'w1', 'w2', 's0', 's1', 's2', ...pairs, ...SPECIAL];
+// w0 — придёт первой, s0 — финиширует; остальные — про гонку целиком
+export const SPECIAL = ['all', 'two', 'pile', 'hurt'], BET_KEYS = ['w0', 'w1', 'w2', 's0', 's1', 's2', ...SPECIAL];
 export const MAX_BET = 1000;             // предел на одну ставку; ставки только целые: выплата выходит точной, без округления
-export const combos = (i) => pairs.filter((k) => +k[1] === i), carOf = (k) => (/^[wsc]\d/.test(k) ? +k[1] : null);
+export const carOf = (k) => (/^[ws]\d/.test(k) ? +k[1] : null);
 
 // o: { winner, crashed, pile, hurt } — hurt: машина, которую развернуло или ударило о стену, но она поехала дальше
 export function isWin(k, o) {
@@ -15,7 +14,7 @@ export function isWin(k, o) {
   if (k === 'two') return o.crashed.filter(Boolean).length === 2;
   if (k === 'pile') return !!o.pile;
   if (k === 'hurt') return o.hurt === o.winner;
-  return k[0] === 'w' ? o.winner === +k[1] : k[0] === 's' ? !o.crashed[+k[1]] : o.winner === +k[1] && o.crashed[+k[2]];
+  return k[0] === 'w' ? o.winner === +k[1] : !o.crashed[+k[1]];
 }
 export const factsOf = (story) => ({ pile: !!story.pile, hurt: story.inc ? story.who : null });
 
@@ -46,9 +45,7 @@ export function known(k, f) {
   if (k === 'two') return out === 2 ? true : done ? false : null;
   if (k === 'pile') return f.pile ? true : done ? false : null;
   if (k === 'hurt') return done ? f.hurt[f.winner] : null;
-  const a = +k[1], first = f.winner === a ? true : done || f.out[a] ? false : null;
-  if (k[0] === 'w') return first;
-  if (k[0] === 's') return f.out[a] ? false : f.home[a] || null;
-  const gone = f.out[+k[2]] ? true : done ? false : null;
-  return first === false || gone === false ? false : first && gone ? true : null;
+  const a = +k[1];
+  if (k[0] === 'w') return f.winner === a ? true : done || f.out[a] ? false : null;
+  return f.out[a] ? false : f.home[a] || null;
 }
