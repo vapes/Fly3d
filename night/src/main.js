@@ -104,18 +104,10 @@ const vars = (c) => `--c:${c.css};--ink:${c.ink}`;
 const num = (c) => `<span class="num" style="${vars(c)}">${c.num}</span>`;
 const title = (i) => `№${CARS[i].num} «${CARS[i].name}»`;
 const betName = (k) => (k[0] === 'w' ? 'придёт первой' : 'финиширует');
-// снимок машины на карточке: на что ставишь, видно сразу. Ключ — облик, поэтому постоянные машины снимаются один раз
-const photos = new Map(), lookKey = (i) => JSON.stringify({ ...cars[i].cfg, name: 0 });
-function takePhotos() {
-  const i = [0, 1, 2].find((k) => !photos.has(lookKey(k))); if (i == null) return;      // по одной за кадр
-  if (photos.size > 12) photos.clear(); photos.set(lookKey(i), stage.portrait(i));
-  CARS.forEach((_, k) => { const src = photos.get(lookKey(k)), el = $('cards').children[k]?.querySelector('.pic'); if (src && el && !el.firstChild) el.innerHTML = `<img src="${src}" alt="">`; });
-}
 function renderCards() {
   const old = document.activeElement, focus = $('cards').contains(old) ? (old.dataset.k ? `[data-k="${old.dataset.k}"]` : `[data-slot="${old.dataset.slot}"]`) : null;
   $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
     <header><b>${c.num}</b><span>${c.name}${c.mine ? '<small>ваша</small>' : ''}</span></header>
-    <div class="pic">${photos.has(lookKey(i)) ? `<img src="${photos.get(lookKey(i))}" alt="">` : ''}</div>
     <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Финиширует'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div>
     <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`).join('');
   for (const b of $('cards').querySelectorAll('.swap')) b.onclick = () => (slot === +b.dataset.slot ? withdraw() : enter(+b.dataset.slot));
@@ -478,7 +470,9 @@ function updateCamera(dt0) {
     main = grid[1]; const a = Math.sin(time * 0.16); fp = pose[main].pos; ap = 0.05;      // машины стоят в ряд, каждая над своей карточкой
     const [A, B] = $('cards').children, gap = A && B && !STREAM ? B.offsetLeft - A.offsetLeft : W * (narrow ? 0.31 : 0.26), m = gap / (GRID[0][1] - GRID[1][1]); fov = narrow ? 40 : 30;      // m — точек на метр
     const D = H / 2 / Math.tan(fov * Math.PI / 360) / m, c = pose[main], panel = STREAM ? H * 0.2 : $('panel').offsetHeight;
-    trackAt(c.s, c.lat, T); ct.copy(c.pos).addScaledVector(c.fwd, 2); cp.copy(ct).addScaledVector(c.fwd, D); cp.x += T.nx * a * 0.4; cp.z += T.nz * a * 0.4; cp.y += 0.2 + D * 0.12; { const k = Math.sin(T.bank); camera.up.set(-T.nx * k, Math.cos(T.bank), -T.nz * k); }      // старт на вираже: камера наклонена вместе с ним, и ряд ровный vy = H / 2 - (H - panel - m * 0.85);
+    trackAt(c.s, c.lat, T); ct.copy(c.pos).addScaledVector(c.fwd, 2); cp.copy(ct).addScaledVector(c.fwd, D); cp.x += T.nx * a * 0.4; cp.z += T.nz * a * 0.4; cp.y += 0.2 + D * 0.12; { const k = Math.sin(T.bank); camera.up.set(-T.nx * k, Math.cos(T.bank), -T.nz * k); }
+    // старт на вираже: камера наклонена вместе с ним, и ряд ровный
+    vy = H / 2 - (H - panel - m * 0.85);
     $('timer').style.setProperty('--row', m * 1.75 + 'px');
   } else if (state === 'lights') {
     main = grid[0]; fp = pose[main].pos; if (GRID === STAGGER) { at(6 - lightsT * 1.6, -5.6, 0.9 + lightsT * 0.35, cp); at(-10, -0.4, 0.8, ct); } else { at((narrow ? 7 : 2.4) - lightsT * 0.8, -6.4 + lightsT * 0.5, 0.8 + lightsT * 0.25, cp); at(-7.5, -0.9, 0.75, ct); } fov = narrow ? 62 : 44;
@@ -585,7 +579,7 @@ function playSound(real) {
     return { ...o, slip: state === 'race' && t < 1.4 ? 0.7 * (1 - t / 1.4) : p.slip > 0.15 ? p.slip : 0 };
   }), { crowd: garage ? 0 : state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.45) : state === 'bet' ? 0.2 : 0.7, slow: calm || state === 'lights' ? 1 : slow, hush: state === 'lights' ? 0.25 : calm ? 1 : slow, dt: real, cut: cutNow });
 }
-const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; if (state === 'bet' && !garage) takePhotos(); };
+const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; };
 
 // чёткость сама снижается, если видеокарта не успевает, и гонка остаётся плавной
 let last = performance.now(), drawn = 0, ema = 16.7, slowFor = 0, paused = false;
