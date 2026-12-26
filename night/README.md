@@ -22,6 +22,7 @@
 | `src/config.js` | варианты гаража, проверка имени и настроек машины, постоянные машины заезда |
 | `src/stage.js` | сцена и рендер: стадион, свет, машины; о ставках ничего не знает |
 | `src/bodies.js` | кузов «Маслкар»: строится кодом при загрузке |
+| `src/sound.js` | музыка, моторы (считаются при запуске), шины, удары, трибуны; записи в `src/snd` |
 | `src/car.js` | модель, раскраски, обвес, помятый кузов |
 | `src/road.js` | мокрый асфальт: лужи, отражения, тени под колёсами, подсветка днища |
 | `src/fx.js` | водяная пыль, искры, ореолы ламп |
@@ -29,6 +30,7 @@
 | `src/safe.js` | защита от NaN и бесконечностей: без неё одна точка гасит пол-экрана |
 | `tools/car.mjs` | готовит `model/car.glb` из исходной модели |
 | `tools/goblin.mjs` | готовит `model/goblin.glb` из исходной модели |
+| `tools/sound.py` | готовит `src/snd/*.mp3` из исходных записей |
 | `tools/check.mjs` | проверка гаража и сервера (`npm run night:check`) |
 | `tools/shot.mjs` | снимки: `node night/tools/shot.mjs . 1280 720 bet enter garage t=9:nose wreck done` |
 | `tools/flicker.mjs` | мерцание: соседние кадры и карта дрожания, `node night/tools/flicker.mjs . имя t=9:front` |
@@ -47,6 +49,15 @@
 (на телефонах включается сама); `?scale=1` — чёткость; `?seed=5` — повторяемые заезды; `?replay=…` — повтор гонки (ссылку копирует кнопка «Поделиться»).
 
 Если видеокарта не успевает, чёткость во время гонки снижается сама.
+
+## Лицензии звуков
+
+Все записи с OpenGameArt, обрезаны, выровнены по громкости и зациклены. Авторов нужно указывать, подписи есть в правилах игры.
+
+- Музыка: [Loop Box #2](https://opengameart.org/content/huge-loop-box-2-heavy-bass-music-for-action-racing-fighting-rpg-adventure-and-cutscenes), Of Far Different Nature, CC BY 4.0. Треки: Gentle One (меню), EZDNB3, What We Do, Dark Ritual, EZDNB2 (гонка).
+- Трибуны: [Free Crowd Cheering Sounds](https://opengameart.org/content/free-crowd-cheering-sounds), Gregor Quendel, CC BY 4.0.
+- Шины: [Car Tire Squeal Skid Loop](https://opengameart.org/content/car-tire-squeal-skid-loop), audible-edge (Tom Haigh), qubodup, CC BY 3.0.
+- Удары: [Impact](https://opengameart.org/content/impact), qubodup, CC0.
 
 ## Лицензии моделей
 

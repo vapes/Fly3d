@@ -79,3 +79,5 @@ a { color: inherit; }
 #stand .gap { flex: none; }
 @media (max-height: 520px) and (min-width: 600px) { .car { position: relative; } .swap { position: absolute; top: 2px; right: 4px; width: auto; min-height: 32px; margin: 0; padding: 0 10px; font-size: 14px; background: #0009; color: #fff; } .swap small { display: none; } }
 @media (max-height: 520px) and (min-width: 600px) { #timer { --size: 108px; } #timer span { font-size: 12px; margin-top: 0; } .bet { gap: 6px; padding: 2px; } .bet span { font-size: 13px; white-space: nowrap; } .bet b { font-size: 16px; } }
+#music.off { opacity: .45; text-decoration: line-through; }
+@media (max-width: 480px) { .top-btns { gap: 5px; } }

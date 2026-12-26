@@ -3,7 +3,7 @@ import { CHIPS, LAPS, BET_KEYS, oddsFor } from '../../oval/src/game.js';
 import { playRace, FINISH_T, END_T, TOTAL, V, GRID } from '../../oval/src/race.js';
 import { trackAt, LAP, OUT, IN, R, HALF } from '../../oval/src/track.js';
 import { loadTextures } from '../../oval/src/world.js';
-import { Sfx } from '../../oval/src/audio.js';
+import { Sound } from './sound.js';
 import { loadCar } from './car.js';
 import { createStage, poseMatrix, CS, WHEEL_R } from './stage.js';
 import { connect, clock, loadReplay } from './net.js';
@@ -35,7 +35,7 @@ let round = null, race = null, result = null, balance = 0, history = [], seq = 0
 let bets = {}, slot = null, card, plan = null, grid = [0, 1, 2];
 let tape = null;                 // повтор по ссылке: гонка идёт без сервера, ставок и баланса
 let time = 0, t = 0, wall = 0, evI = 0, slow = 1, resultShown = false;
-const sfx = new Sfx();
+const sfx = new Sound();
 { // гонки идут сами, поэтому до первого нажатия звуки не копим: браузер проиграл бы их потом все разом
   const ensure = sfx.ensure.bind(sfx), ua = navigator.userActivation; sfx.ensure = () => (ua && !ua.hasBeenActive ? null : ensure()); }
 let CARS = [], my = -1;          // my — какая из трёх машин своя, −1 если своей в заезде нет
@@ -95,7 +95,7 @@ function clearScene() {
 }
 // показать то, что сейчас происходит на сервере: ставки или гонку с нужной секунды
 function follow() {
-  clearScene(); state = 'bet'; card = round.card; grid = round.grid; dress(race ? race.cars : round.cars);
+  clearScene(); if (round.id != null || race) sfx.preload(race?.id ?? round.id); state = 'bet'; card = round.card; grid = round.grid; dress(race ? race.cars : round.cars);
   if (race) watch(); else { renderCards(); renderHistory(); updateUI(); drawPylon(grid.map((i) => ({ i }))); }
 }
 
@@ -186,6 +186,11 @@ $('rules-modal').onclick = (e) => { if (e.target === $('rules-modal')) $('rules-
 const showMute = () => { $('sound').textContent = sfx.muted ? '🔇' : '🔊'; };
 $('sound').onclick = () => { sfx.setMuted(!sfx.muted); showMute(); };
 showMute();
+const showMusic = () => { $('music').classList.toggle('off', !sfx.musicOn); $('music').setAttribute('aria-pressed', sfx.musicOn); };
+$('music').onclick = () => { if (sfx.muted) { sfx.setMuted(false); showMute(); sfx.setMusic(true); } else sfx.setMusic(!sfx.musicOn); showMusic(); };
+showMusic();
+for (const e of ['click', 'keydown']) addEventListener(e, () => sfx.ensure());      // браузер включает звук только после нажатия
+document.addEventListener('visibilitychange', () => sfx.hide(document.hidden));
 const CAMS = [['auto', 'авто'], ['mine', 'за моей'], ['heli', 'вертолёт'], ['chase', 'погоня'], ['board', 'с капота']];
 let camI = 0;
 const cam = () => (my < 0 && CAMS[camI][0] === 'mine' ? CAMS[0] : CAMS[camI]), showCam = () => { $('cam').textContent = 'Камера: ' + cam()[1]; };   // без своей машины «за моей» пропускаем
@@ -517,9 +522,25 @@ function step(real) {
   if (!cutNow && f > 0) { pcam.position.lerp(lastP, f); pcam.quaternion.slerp(lastQ, f); trackAt(pose[c.main].s, 0, T); blur = Math.min(1, Math.abs((camera.position.x - pcam.position.x) * T.fx + (camera.position.z - pcam.position.z) * T.fz)); }
   lastP.copy(camera.position); lastQ.copy(camera.quaternion);
   if (c.ap && dt === 0) c.ap = Math.min(0.6, c.ap * 1.2);
-  sfx.engines(pose.map((p) => { const d = camera.position.distanceTo(p.pos), run = p.wreck ? 0 : 1; return { v: state === 'lights' ? 0.25 + 0.15 * Math.sin(time * 9 + d) : Math.min(1, (p.v || 0) / V) || (p.donut ? 0.8 : 0), g: state === 'bet' ? 0 : run * Math.min(1, 14 / (d + 4)) }; }), state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.4) : state === 'bet' ? 0.12 : 0.6);
+  playSound(dt0);
   const run = c.still || !plan || state === 'lights' ? 0 : THREE.MathUtils.smoothstep(pose[c.main].v / V, 0.05, 0.5);   // едет ли камера вдоль дороги
   return { run, mats, prev, spin, focus: { s: pose[c.main].cs ?? pose[c.main].s, lat: Math.max(IN + 0.1, pose[c.main].cl ?? pose[c.main].lat), i: c.main }, blur, dist: c.dist, ap: c.ap, fxTime: t, fxCars, shutter: sh || 1e-4, v: V, cut: cutNow };
+}
+// что сейчас слышно: у каждой машины своя громкость, сторона и обороты
+let blip = 0, heard = -1;
+function playSound(real) {
+  const calm = garage || state === 'bet', M = camera.matrixWorld.elements, id = race?.id ?? 0; blip = Math.max(0, blip - real);
+  sfx.music(calm ? 'menu' : 'race', false, id);
+  if (garage && heard !== store.car.model) { if (heard >= 0) blip = 1.5; heard = store.car.model; } if (!garage) heard = -1;      // в гараже новая модель даёт газу
+  sfx.update(pose.map((p, i) => {
+    const d = camera.position.distanceTo(p.pos), near = Math.min(1, 14 / (d + 4)), x = ((p.pos.x - camera.position.x) * M[0] + (p.pos.y - camera.position.y) * M[1] + (p.pos.z - camera.position.z) * M[2]) / (d + 3), o = { v: Math.min(1, (p.v || 0) / V), d, pan: x, model: cars[i].cfg.model, g: near, slip: 0 };
+    if (garage) return { ...o, g: i ? 0 : 0.5 * near, rev: blip > 0 ? 0.2 + 0.6 * Math.max(0, Math.sin((1.5 - blip) * 8.4)) : 0.03 };
+    if (state === 'bet') return { ...o, g: 0, rev: 0.03 };
+    if (state === 'lights') return { ...o, rev: 0.12 + 0.5 * Math.max(0, Math.sin(time * (5.2 + i * 0.7) + i * 2)) * Math.min(1, lightsT / 1.5) };      // перегазовки на старте
+    if (p.wreck) return { ...o, g: p.v > 4 && p.h < 0.1 ? near : 0, v: 0, rev: 0, slip: 0.7 };
+    if (p.donut > 0.1) return { ...o, rev: 0.7 + 0.12 * Math.sin(time * 9), slip: 0.8 };
+    return { ...o, slip: state === 'race' && t < 1.4 ? 0.7 * (1 - t / 1.4) : p.slip > 0.15 ? p.slip : 0 };
+  }), { crowd: garage ? 0 : state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.45) : state === 'bet' ? 0.2 : 0.7, slow: calm || state === 'lights' ? 1 : slow, hush: state === 'lights' ? 0.25 : calm ? 1 : slow, dt: real, cut: cutNow });
 }
 const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; };
 
@@ -552,7 +573,7 @@ paused = HOLD; draw(0.016); $('loading').remove(); requestAnimationFrame(tick);
 
 // Для проверок (?hold): время идёт только когда его двигают
 const hop = () => { net.server.skip(); step(0.001); };
-window.__night = {
+window.__night = { sfx,
   ready: true, stage, pose, scene: stage.scene, place, enter, withdraw, openGarage, setCar, draw, pause(v) { paused = v; last = performance.now(); },
   start() { while (net.server.phase !== 'bets') hop(); hop(); }, newRound() { do hop(); while (net.server.phase !== 'bets'); }, wait(ms) { vt += ms; },
   // промотать до момента гонки без отрисовки и показать кадр
