@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHIPS, BET_KEYS, oddsFor } from '../../oval/src/game.js';
-import { playRace, LAPS, FINISH_T, END_T, TOTAL, V, GRID } from '../../oval/src/race.js';
+import { playRace, setRules, LAPS, FINISH_T, END_T, TOTAL, V, GRID, STAGGER } from '../../oval/src/race.js';
 import { trackAt, LAP, OUT, IN, R, HALF } from '../../oval/src/track.js';
 import { loadTextures } from '../../oval/src/world.js';
 import { Sound } from './sound.js';
@@ -8,7 +8,7 @@ import { loadCar } from './car.js';
 import { createStage, poseMatrix, CS, WHEEL_R } from './stage.js';
 import { connect, clock, loadReplay } from './net.js';
 import { keepAwake, fullscreenOnTap, copy } from './screen.js';
-import { clean, tidy, face, HOUSE, NAME_MAX, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
+import { RULES, clean, tidy, face, HOUSE, NAME_MAX, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from './config.js';
 
 // ?seed= — повторяемые заезды, ?low — облегчённая графика, ?scale= — чёткость, ?stream — эфир без кнопок, ?replay= — повтор гонки
 const QS = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
@@ -96,7 +96,7 @@ function clearScene() {
 // показать то, что сейчас происходит на сервере: ставки или гонку с нужной секунды
 function follow() {
   clearScene(); if (round.id != null || race) sfx.preload(race?.id ?? round.id); state = 'bet'; card = round.card; grid = round.grid; dress(race ? race.cars : round.cars);
-  if (race) watch(); else { renderCards(); renderHistory(); updateUI(); drawPylon(grid.map((i) => ({ i }))); }
+  if (race) watch(); else { setRules(RULES); renderCards(); renderHistory(); updateUI(); drawPylon(grid.map((i) => ({ i }))); }
 }
 
 // ================= Интерфейс =================
@@ -411,7 +411,7 @@ const cp = new THREE.Vector3(), ct = new THREE.Vector3(), lastP = new THREE.Vect
 const mats = [0, 1, 2].map(() => new THREE.Matrix4()), prev = mats.map((m) => m.clone()), spin = [0, 0, 0], tmp = {};
 const LIGHTS_S = 3.2, SHUTTER = 1 / 170;                                 // выдержка в секундах гонки: от неё зависит смаз
 let offX = 0, offY = 0, shot = null, shake = 0, cutI = 0, cutNow = true, lightsT = 0, shotKey = '', W = 1, H = 1, narrow = false;
-const gridPose = (i, o) => { const [s, lat] = GRID[grid.indexOf(i)]; return Object.assign(o, { s, lat, yaw: 0, roll: 0, h: 0, v: 0, slip: 0, donut: 0, turn: 0, cs: s, cl: lat, wreck: false }); };
+const gridPose = (i, o) => { const [s, lat] = (garage ? STAGGER : GRID)[grid.indexOf(i)]; return Object.assign(o, { s, lat, yaw: 0, roll: 0, h: 0, v: 0, slip: 0, donut: 0, turn: 0, cs: s, cl: lat, wreck: false }); };
 const sample = (i, x, o = {}) => (plan && x > 0 ? plan.sample(i, x, o) : gridPose(i, o));
 const fxCars = [0, 1, 2].map((i) => ({ sparks: i !== 1, at(x) { const p = sample(i, x, tmp); trackAt(p.s, p.lat, T2); return { p: new THREE.Vector3(T2.x, T2.y, T2.z), f: new THREE.Vector3(T2.fx, 0, T2.fz), n: new THREE.Vector3(T2.nx, 0, T2.nz), v: p.v, on: x > 0 && !p.wreck && !p.donut }; } }));
 function placeCars(dt, sh) {
@@ -437,12 +437,12 @@ function pickShot() {
   const left = FINISH_T - t;
   if (left < 0.75) { shot = { mode: 'finish', until: 1e9 }; return; }
   if (left < 5.5) { shot = { mode: 'chase', until: FINISH_T - 0.75 }; return; }
-  shot = { mode: AUTO[cutI++ % AUTO.length], until: Math.min(t + 4.6, FINISH_T - 5.4) };
+  shot = { mode: t < 1 && GRID !== STAGGER ? 'front' : AUTO[cutI++ % AUTO.length], until: Math.min(t + 4.6, FINISH_T - 5.4) };
   if (shot.until - t < 2) shot.until = FINISH_T - 5.4;
 }
 function updateCamera(dt0) {
   W = innerWidth; H = innerHeight; narrow = W / H < 0.9; stage.resize(W, H);
-  let fov = 42, key = state, main = 0, fp = null, ap = 0.35, vx = 0, vy = 0;
+  camera.up.set(0, 1, 0); let fov = 42, key = state, main = 0, fp = null, ap = 0.35, vx = 0, vy = 0;
   const wide = narrow ? 1.45 : 1;
   if (garage) {                                          // облёт своей машины
     const g = pose[0], a = 0.62 + time * 0.13, tall = narrow ? 2.15 : 1; key = 'garage'; fp = g.pos;
@@ -450,11 +450,13 @@ function updateCamera(dt0) {
     cp.set(ct.x + Math.sin(b) * 6 * tall, ct.y + 0.55 + 0.5 * tall * (0.6 + 0.4 * Math.sin(time * 0.21)), ct.z + Math.cos(b) * 6 * tall); fov = narrow ? 40 : 38; ap = 0.5;
     if (narrow) vy = H * 0.23; else vx = 178;
   } else if (state === 'bet') {
-    main = grid[0]; const a = Math.sin(time * 0.16); fp = pose[grid[1]].pos; ap = 0.05;      // видны все три машины: по краям ближние, дальняя над отсчётом
-    at((narrow ? 7 : 6.5) + a * 0.5, 1.6 + a * 0.5, narrow ? 5.4 : 4.4, cp); at(narrow ? -14 : -12, -1.3, 0.3, ct);
-    fov = narrow ? 58 : 40; vy = $('panel').offsetHeight / 2 - 24;
+    main = grid[1]; const a = Math.sin(time * 0.16); fp = pose[main].pos; ap = 0.05;      // машины стоят в ряд, каждая над своей карточкой
+    const [A, B] = $('cards').children, gap = A && B && !STREAM ? B.offsetLeft - A.offsetLeft : W * (narrow ? 0.31 : 0.26), m = gap / (GRID[0][1] - GRID[1][1]); fov = narrow ? 40 : 30;      // m — точек на метр
+    const D = H / 2 / Math.tan(fov * Math.PI / 360) / m, c = pose[main], panel = STREAM ? H * 0.2 : $('panel').offsetHeight;
+    trackAt(c.s, c.lat, T); ct.copy(c.pos).addScaledVector(c.fwd, 2); cp.copy(ct).addScaledVector(c.fwd, D); cp.x += T.nx * a * 0.4; cp.z += T.nz * a * 0.4; cp.y += 0.2 + D * 0.12; { const k = Math.sin(T.bank); camera.up.set(-T.nx * k, Math.cos(T.bank), -T.nz * k); }      // старт на вираже: камера наклонена вместе с ним, и ряд ровный vy = H / 2 - (H - panel - m * 0.85);
+    $('timer').style.setProperty('--row', m * 1.75 + 'px');
   } else if (state === 'lights') {
-    main = grid[0]; fp = pose[main].pos; at(6 - lightsT * 1.6, -5.6, 0.9 + lightsT * 0.35, cp); at(-10, -0.4, 0.8, ct); fov = narrow ? 62 : 44;
+    main = grid[0]; fp = pose[main].pos; if (GRID === STAGGER) { at(6 - lightsT * 1.6, -5.6, 0.9 + lightsT * 0.35, cp); at(-10, -0.4, 0.8, ct); } else { at((narrow ? 7 : 2.4) - lightsT * 0.8, -6.4 + lightsT * 0.5, 0.8 + lightsT * 0.25, cp); at(-7.5, -0.9, 0.75, ct); } fov = narrow ? 62 : 44;
   } else {
     const alive = [0, 1, 2].filter((i) => !pose[i].wreck), by = alive.slice().sort((a, b) => pose[b].s - pose[a].s), ss = alive.map((i) => pose[i].s), sMax = Math.max(...ss), sMin = Math.min(...ss), mid = (sMax + sMin) / 2, span = sMax - sMin, lead = pose[by[0]], win = pose[plan.winner];
     if (state === 'race') pickShot();
@@ -485,7 +487,7 @@ function updateCamera(dt0) {
   shake = Math.max(0, shake - dt0 * 1.4);
   if (shake > 0) cp.add(_v.set(rnd(0.5), rnd(0.5), rnd(0.5)).multiplyScalar(shake * shake));
   cp.y = Math.max(cp.y, groundAt(cp) + 0.35, 0.4);
-  camera.position.copy(cp); camera.up.set(0, 1, 0); camera.lookAt(ct); camera.aspect = W / H; camera.fov = fov;
+  camera.position.copy(cp); camera.lookAt(ct); camera.aspect = W / H; camera.fov = fov;
   const vk = cutNow || key !== shotKey ? 1 : 1 - Math.exp(-dt0 * 3.5); offX += (vx - offX) * vk; offY += (vy - offY) * vk;   // место под таблицу освобождается плавно
   camera.setViewOffset(W, H, offX, offY, W, H); camera.updateProjectionMatrix();
   pcam.projectionMatrix.copy(camera.projectionMatrix); pcam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);

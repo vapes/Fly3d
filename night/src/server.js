@@ -16,9 +16,9 @@
 //   {type:'race',  now, race}           ставки закрыты: race = {id, startAt, resultAt, script, cars, bets, balance}
 //   {type:'result', now, result}        выплаты: {id, winner, wins, stake, total, balance, history, nextAt, replay} — replay: код для ссылки на повтор
 //   {type:'balance', now, balance}
-import { makeCard, drawOutcome, settle, randomSeed, BET_KEYS } from '../../oval/src/game.js';
-import { planRace, gridOrder, encodeRace, playRace, setLaps, FINISH_T } from '../../oval/src/race.js';
-import { clean, HOUSE, RACE_LAPS } from './config.js';
+import { cardOf, drawOutcome, settle, randomSeed, BET_KEYS } from '../../oval/src/game.js';
+import { planRace, encodeRace, playRace, setRules, FINISH_T } from '../../oval/src/race.js';
+import { clean, HOUSE, RULES, RISK } from './config.js';
 import { packReplay } from './replay.js';
 
 export const BETS_S = 20, LIGHTS_S = 3.2, RESULT_S = 9, START_BALANCE = 1000;
@@ -49,15 +49,15 @@ export function createServer({ now, storage, seed = null, legacy = {} }) {
   const resultFor = (id) => { const p = R.pay[id] || { wins: {}, total: 0 }; return { id: R.id, winner: R.script.winner, ...p, stake: sum(R.bets[id]), balance: player(id).balance, history: db.history, nextAt: R.nextAt, replay: R.replay || null }; };
 
   function open() {
-    n++; const base = seed != null ? seed + n - 1 : randomSeed(), { pace, risk, oddsWin, oddsSafe } = makeCard(base);
-    R = { id: (R?.id || 0) + 1, phase: 'bets', base, card: { pace, risk, oddsWin, oddsSafe }, grid: gridOrder(base), closesAt: now() + BETS_S * 1000, bets: {},
+    n++; const base = seed != null ? seed + n - 1 : randomSeed(), { pace, risk, oddsWin, oddsSafe } = cardOf([1, 1, 1], [RISK, RISK, RISK]);
+    R = { id: (R?.id || 0) + 1, phase: 'bets', base, card: { pace, risk, oddsWin, oddsSafe }, grid: [0, 1, 2], closesAt: now() + BETS_S * 1000, bets: {},
       cars: HOUSE.map((car) => ({ owner: null, car })) };
     save(); all((id) => ({ type: 'round', round: roundFor(id) }));
   }
   function race() {                                      // исход выбирается только сейчас, когда ставки уже не изменить
-    const card = makeCard(R.base), outcome = drawOutcome(card, seed != null ? (R.base ^ 0x9e3779b9) >>> 0 : randomSeed());
+    const card = cardOf(R.card.pace, R.card.risk), outcome = drawOutcome(card, seed != null ? (R.base ^ 0x9e3779b9) >>> 0 : randomSeed());
     const s = seed != null ? R.base : randomSeed();
-    setLaps(RACE_LAPS); R.script = encodeRace(planRace(outcome, s, R.grid));
+    setRules(RULES); R.script = encodeRace(planRace(outcome, s, R.grid));
     R.replay = packReplay({ id: R.id, seed: s, winner: outcome.winner, crashed: outcome.crashed, grid: R.grid, cars: R.cars.map((x) => (x.owner == null ? null : x.car)) });
     R.phase = 'race'; R.startAt = now() + LIGHTS_S * 1000; R.resultAt = R.startAt + playRace(R.script).wallAt(FINISH_T + 3.4) * 1000; R.pay = {};
     for (const [id, b] of Object.entries(R.bets)) { player(id).balance = r2(player(id).balance - sum(b)); R.pay[id] = settle(card, b, outcome); }

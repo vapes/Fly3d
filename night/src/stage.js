@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import './safe.js';
 import { trackAt, LAP, OUT, R, HALF } from '../../oval/src/track.js';
-import { RACE_LAPS } from './config.js';
+import { RULES } from './config.js';
+import { ROW } from '../../oval/src/race.js';
 import { createWorld } from '../../oval/src/world.js';
 import { createDebris, createPuffs } from '../../oval/src/models.js';
 import { createCar, WHEEL_R } from './car.js';
@@ -39,7 +40,7 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
   scene.fog = new THREE.FogExp2(0x141d30, 0.0042);
 
   // ---------- стадион ночью
-  const world = createWorld({ low: false, tex, laps: RACE_LAPS }); scene.add(world.root);
+  const world = createWorld({ low: false, tex, laps: RULES.laps, grid: ROW }); scene.add(world.root);
   world.blimp.visible = false; world.sky.visible = false;
   world.root.traverse((o) => {
     if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material;

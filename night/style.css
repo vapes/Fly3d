@@ -15,8 +15,8 @@ html, body { background: #05070c; }
 .swap:hover:not(:disabled) { background: #ffffff2e; } .swap:disabled { opacity: .5; }
 .swap small { margin-left: 8px; font-size: 14px; color: var(--flag); }
 #g-done { border-radius: 8px; }
-/* отсчёт: в центре свободной части экрана, над панелью ставок; нажатия проходят сквозь него */
-#timer { --size: 168px; position: fixed; z-index: 2; left: 50%; top: calc((100% - var(--panel, 0px) + 60px) / 2); width: var(--size); height: var(--size); transform: translate(-50%, -50%); display: grid; place-content: center; justify-items: center; border-radius: 50%; background: #070b1466; opacity: .72; pointer-events: none; transition: opacity .3s; text-shadow: 0 1px 8px #000a; }
+/* отсчёт: в центре свободной части экрана, над рядом машин; нажатия проходят сквозь него */
+#timer { --size: 168px; position: fixed; z-index: 2; left: 50%; top: max(66px + var(--size) / 2, (100% - var(--panel, 0px) - var(--row, 0px) + 60px) / 2); width: var(--size); height: var(--size); transform: translate(-50%, -50%); display: grid; place-content: center; justify-items: center; border-radius: 50%; background: #070b1466; opacity: .72; pointer-events: none; transition: opacity .3s; text-shadow: 0 1px 8px #000a; }
 #timer svg { position: absolute; inset: 0; transform: rotate(-90deg); }
 #timer circle { fill: none; stroke: #ffffff30; stroke-width: 6; }
 #timer #time-ring { stroke: var(--flag); stroke-dasharray: 1 2; }

@@ -56,10 +56,13 @@ export function makeCard(seed) {
   const r = rng(seed);
   const pace = [0, 1, 2].map(() => 0.6 + 1.1 * r());
   const risk = [0, 1, 2].map(() => 0.2 + 0.32 * r());
+  return { seed, ...cardOf(pace, risk) };
+}
+export function cardOf(pace, risk) {
   const outs = outcomes(pace, risk);
   const pWin = [0, 1, 2].map((i) => outs.reduce((a, o) => a + (o.winner === i ? o.p : 0), 0));
   const pSafe = [0, 1, 2].map((i) => outs.reduce((a, o) => a + (o.crashed[i] ? 0 : o.p), 0));
-  return { seed, pace, risk, outs, pWin, pSafe, oddsWin: pWin.map(oddsOf), oddsSafe: pSafe.map(oddsOf) };
+  return { pace, risk, outs, pWin, pSafe, oddsWin: pWin.map(oddsOf), oddsSafe: pSafe.map(oddsOf) };
 }
 
 // Исход заезда. Тянется отдельным ГПСЧ уже после того, как ставки приняты.

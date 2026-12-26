@@ -1,3 +1,4 @@
+import { STAGGER } from './race.js';
 import * as THREE from 'three';
 import { trackAt, LAP, IN, OUT, APRON, R, HALF, LINE_X } from './track.js';
 import { canvasTex, FONT } from './models.js';
@@ -79,7 +80,7 @@ function person(g, r, x, y, s) {
   if (r() < 0.35) { g.fillStyle = '#14161a'; g.fillRect(x + lean - hr * 0.65, hy - hr * 0.15, hr * 1.3, hr * 0.3); }
 }
 
-export function createWorld({ laps = 3, low = false, tex }) {
+export function createWorld({ laps = 3, grid = STAGGER, low = false, tex }) {
   const root = new THREE.Group(), r = rng(12345), T = {};
   const st = new THREE.Group();      // неподвижное без теней, потом склеивается по материалам
   const cs = new THREE.Group();      // то же, но отбрасывает тень на полотно и поле
@@ -167,7 +168,7 @@ export function createWorld({ laps = 3, low = false, tex }) {
   const flat = (o) => { const o2 = o; o2.receiveShadow = true; return o2; };
   root.add(flat(strip(() => [[IN, 0.015, 0], [OUT, 0.015, 1]], new THREE.MeshLambertMaterial({ map: chk, ...over }), { s0: -1.6, s1: 1.6, step: 1.6, tile: 3.2 })));
   const lineM = std(0xd9d9d4, over);
-  for (const [s, l] of [[-7, -3.6], [-14, 2.4], [-21, -3.6]]) st.add(strip(() => [[l - 1.5, 0.015, 0], [l + 1.5, 0.015, 1]], lineM, { s0: s + 3, s1: s + 3.2, step: 0.3 }));
+  for (const [s, l] of grid) st.add(strip(() => [[l - 1.5, 0.015, 0], [l + 1.5, 0.015, 1]], lineM, { s0: s + 3, s1: s + 3.2, step: 0.3 }));
 
   // ---------- стена с рекламой, сетка, внешний откос
   const ads = [['ТУРБОКВАС', '#d3141d', '#fff'], ['ШИНЫ «ЁЖ»', '#ffd21f', '#111'], ['БОРЩ-КОЛА', '#7c1146', '#ffd9e8'], ['ОВАЛ', '#ffffff', '#0d4fd6'], ['РЕССОРА', '#0d4fd6', '#fff'], ['МАСЛО 5W', '#0f8a4b', '#fff'], ['ГАЙКА+', '#f26a14', '#fff'], [laps + ' КРУГА', '#ffffff', '#d3141d']];

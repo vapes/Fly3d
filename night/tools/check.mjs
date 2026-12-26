@@ -1,6 +1,6 @@
 // Проверка гаража: любые данные игрока приводятся к допустимым, а сервер честно ведёт ставки, деньги и время.
 // Ставки и сценарии гонок общие с «Большим овалом»: их проверяет oval/tools/check.mjs.
-import { RACE_LAPS, clean, face, DEFAULT, HOUSE, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
+import { RULES, clean, face, DEFAULT, HOUSE, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { playRace, FINISH_T } from '../../oval/src/race.js';
 import { unpackReplay, packReplay, VERSION } from '../src/replay.js';
@@ -12,7 +12,7 @@ for (const bad of [null, undefined, 5, 'x', [], {}, { num: '<b>' }, { num: '123'
 for (const c of [DEFAULT, ...HOUSE]) if (!same(clean(c), { ...DEFAULT, ...c })) fail('испорчена верная машина ' + c.num);
 let n = 0; for (const [k, list] of Object.entries(sizes)) for (let i = 0; i < list.length; i++, n++) if (clean({ ...DEFAULT, [k]: i })[k] !== i) fail(`вариант ${k}=${i} недоступен`);
 for (let i = 0; i < PAINTS.length; i++) if (!/^#[0-9a-f]{6}$/.test(face({ ...DEFAULT, paint: i }).css)) fail('цвет плашки ' + i);
-if (/makeCard|drawOutcome|planRace|randomSeed/.test(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'))) fail('игра сама считает исход, это дело сервера');
+if (/makeCard|cardOf|drawOutcome|planRace|randomSeed/.test(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'))) fail('игра сама считает исход, это дело сервера');
 for (const [v, want] of [['<img src=x>', 'img srcx'], ['  Ёлка   5 ', 'Ёлка 5'], ['   ', DEFAULT.name], ['"&\'`', DEFAULT.name], ['ОченьДлинноеИмяМашины', 'ОченьДлинное'], [7, DEFAULT.name], ['Zoë-2!', 'Zoë-2!'], ['a\u202Eb\u0000', 'ab']]) if (clean({ name: v }).name !== want) fail(`имя ${JSON.stringify(v)} → ${clean({ name: v }).name}`);
 console.log(`гараж: вариантов ${n}, OK`);
 
@@ -46,15 +46,16 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   { const again = player(boot(), 'a'); if (mine(again) !== 0 || again.round.cars[0].car.name !== 'Стрела') fail('машина потеряна после перезапуска'); }
   srv.skip(); if (!a.race.cars[0].mine || a.race.cars[0].car.name !== 'Стрела' || a.balance !== 989) fail('гонка со своей машиной'); srv.skip();
   if (a.result.history[0].name !== a.race.cars[a.result.winner].car.name) fail('в истории не тот победитель'); srv.skip(); if (names(a) !== house) fail('машина осталась на следующую гонку');
+  if (new Set(a.round.card.oddsWin).size !== 1 || new Set(a.round.card.oddsSafe).size !== 1) fail('шансы у машин разные');
   // тысяча гонок: деньги сходятся до копейки
-  let staked = 0, paid = 0, tapes = 0;
+  let staked = 0, paid = 0, tapes = 0; const won = [0, 0, 0];
   for (let k = 0; k < 1000; k++) {
     const before = a.balance, bets = { ['w' + (k % 3)]: 1.25, ['s' + ((k + 1) % 3)]: 2 }; a.send({ type: 'bets', round: a.round.id, seq: 9, bets }); if (!a.last.ok) fail('ставка не принята');
     srv.skip(); if (!near(a.balance, before - 3.25)) fail('ставка списана неверно'); srv.skip();
     if (k % 5 === 0) {
       const tape = unpackReplay(a.result.replay); if (!tape || !same(tape.script, a.race.script) || !same(tape.cars.map((x) => x.car), a.race.cars.map((x) => x.car))) fail('повтор не совпал с гонкой'); tapes++;
     }
-    const o = a.race.script, want = Object.entries(bets).reduce((x, [key, v]) => x + ((key[0] === 'w' ? o.winner === +key[1] : !o.crashed[+key[1]]) ? Math.round(v * a.race.card[key[0] === 'w' ? 'oddsWin' : 'oddsSafe'][+key[1]] * 100) / 100 : 0), 0);
+    const o = a.race.script; won[o.winner]++; const want = Object.entries(bets).reduce((x, [key, v]) => x + ((key[0] === 'w' ? o.winner === +key[1] : !o.crashed[+key[1]]) ? Math.round(v * a.race.card[key[0] === 'w' ? 'oddsWin' : 'oddsSafe'][+key[1]] * 100) / 100 : 0), 0);
     if (!near(a.result.total, want) || !near(a.balance, before - 3.25 + want)) fail('выплата неверна'); staked += 3.25; paid += want; srv.skip();
   }
   if (b.balance !== 1000) fail('чужие ставки задели другого игрока');
@@ -68,6 +69,7 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   time += 5000; const s5 = boot(), a5 = player(s5, 'a'); if (a5.log[0] !== 'hello' || a5.last.bets === undefined) fail('нет приветствия');
   time += 60000; const a6 = player(boot(), 'a'); if (!near(a6.balance, a3.balance)) fail('неразыгранная ставка списана');
   console.log(`повторы: ${tapes} гонок по ссылке совпали, OK`);
+  console.log(`победы: ${won.join(' / ')}`);
   console.log(`сервер: 1000 гонок, возврат ${((100 * paid) / staked).toFixed(1)}%, сценарий ${(script.length / 1024).toFixed(0)} КБ, OK`);
 }
 
@@ -79,8 +81,9 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   if (!r || r.id !== 123456 || !same(r.cars[1].car, car) || !same(r.cars[0].car, HOUSE[0]) || r.script.winner !== 2 || !same(r.script.crashed, [true, false, false])) fail('повтор со своей машиной'); if (code.length > 120 || encodeURIComponent(code) !== code) fail('ссылка длинная или с лишними знаками: ' + code);
   for (let i = 0; i < code.length; i++) if (unpackReplay(code.slice(0, i)) || unpackReplay(code.slice(0, i) + (code[i] === '1' ? '2' : '1') + code.slice(i + 1))) fail('принята испорченная ссылка');
   for (const bad of ['', '.', 'x', 'a.b.c.d.e.f.g.h', '.'.repeat(300)]) if (unpackReplay(bad)) fail('принят мусор');
-  // вторая ссылка — первой версии, гонка на 3 круга
-  const digest = (x) => createHash('sha256').update(JSON.stringify(x.script)).digest('hex').slice(0, 12), GOLD = { 1: 'a90b0f3c2708', 2: 'e371fdc7df81' }, hash = digest(r), old = digest(unpackReplay('1.1.8.22021.h.501121005_0KDQsNC60LXRgtCw.h.xqin00x'));
-  if (r.script.laps !== RACE_LAPS) fail('в сценарии не то число кругов'); if (GOLD[1] !== old) fail(`старые ссылки показывают другую гонку (${old})`);
+  // старые ссылки показывают те же гонки, что и раньше: первая версия — 3 круга, вторая — старт друг за другом
+  const digest = (x) => createHash('sha256').update(JSON.stringify(x.script)).digest('hex').slice(0, 12), GOLD = { 3: '3f2f895b40d5' }, hash = digest(r), body = '.1.8.22021.h.501121005_0KDQsNC60LXRgtCw.h.';
+  for (const [link, want] of [['1' + body + 'xqin00x', 'a90b0f3c2708'], ['2' + body + 'xaaorge', '8410ea45ec65']]) if (digest(unpackReplay(link)) !== want) fail('старая ссылка показывает другую гонку: ' + link);
+  if (r.script.laps !== RULES.laps || !r.script.line) fail('в сценарии не те правила');
   if (GOLD[VERSION] !== hash) fail(`расчёт гонок изменился (${hash}): старые ссылки покажут другую гонку. Увеличьте VERSION в replay.js и впишите сюда новую сумму`);
 }

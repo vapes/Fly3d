@@ -1,10 +1,10 @@
 // Проверка «Большого овала»: точный RTP, частоты исходов и сценарии гонок.
-// node oval/tools/check.mjs [гонок] [кругов] — 2 круга едет «Ночной овал»
+// node oval/tools/check.mjs [гонок] [night] — night: правила «Ночного овала», 2 круга со старта в линию
 import { makeCard, drawOutcome, settle, BET_KEYS, oddsFor, rng } from '../src/game.js';
-import { planRace, gridOrder, setLaps, FINISH_T, END_T, TOTAL } from '../src/race.js';
+import { planRace, gridOrder, setRules, FINISH_T, END_T, TOTAL } from '../src/race.js';
 
 const N = Number(process.argv[2]) || 1000;
-if (process.argv[3]) setLaps(+process.argv[3]);
+if (process.argv[3] === 'night') setRules({ laps: 2, line: true });
 const fail = (m) => { console.error('ОШИБКА: ' + m); process.exit(1); };
 
 // 1. RTP: точный по вероятностям и по розыгрышам

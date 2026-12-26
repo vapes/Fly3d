@@ -29,7 +29,7 @@ jobs:
           node roulette/tools/rtp.mjs 50000
           node roulette/tools/check.mjs 500
           node oval/tools/check.mjs 500
-          node oval/tools/check.mjs 500 2
+          node oval/tools/check.mjs 500 night
           node night/tools/check.mjs
           node surf/tools/check.mjs 300000
 
