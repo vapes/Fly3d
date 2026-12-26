@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CHIPS, LAPS, BET_KEYS, oddsFor } from '../../oval/src/game.js';
-import { playRace, FINISH_T, END_T, TOTAL, V, GRID } from '../../oval/src/race.js';
+import { CHIPS, BET_KEYS, oddsFor } from '../../oval/src/game.js';
+import { playRace, LAPS, FINISH_T, END_T, TOTAL, V, GRID } from '../../oval/src/race.js';
 import { trackAt, LAP, OUT, IN, R, HALF } from '../../oval/src/track.js';
 import { loadTextures } from '../../oval/src/world.js';
 import { Sound } from './sound.js';

@@ -1,6 +1,6 @@
 // Проверка гаража: любые данные игрока приводятся к допустимым, а сервер честно ведёт ставки, деньги и время.
 // Ставки и сценарии гонок общие с «Большим овалом»: их проверяет oval/tools/check.mjs.
-import { clean, face, DEFAULT, HOUSE, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
+import { RACE_LAPS, clean, face, DEFAULT, HOUSE, MODELS, PAINTS, LIGHTS, FINISH, LIVERY, WINGS, RIMS, GLOWS } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { playRace, FINISH_T } from '../../oval/src/race.js';
 import { unpackReplay, packReplay, VERSION } from '../src/replay.js';
@@ -79,6 +79,8 @@ const go = (srv, until) => { for (let k = 0; !until() && k < 3000; k++) { time +
   if (!r || r.id !== 123456 || !same(r.cars[1].car, car) || !same(r.cars[0].car, HOUSE[0]) || r.script.winner !== 2 || !same(r.script.crashed, [true, false, false])) fail('повтор со своей машиной'); if (code.length > 120 || encodeURIComponent(code) !== code) fail('ссылка длинная или с лишними знаками: ' + code);
   for (let i = 0; i < code.length; i++) if (unpackReplay(code.slice(0, i)) || unpackReplay(code.slice(0, i) + (code[i] === '1' ? '2' : '1') + code.slice(i + 1))) fail('принята испорченная ссылка');
   for (const bad of ['', '.', 'x', 'a.b.c.d.e.f.g.h', '.'.repeat(300)]) if (unpackReplay(bad)) fail('принят мусор');
-  const hash = createHash('sha256').update(JSON.stringify(r.script)).digest('hex').slice(0, 12), GOLD = { 1: '8e63b78e16e4' };
+  // вторая ссылка — первой версии, гонка на 3 круга
+  const digest = (x) => createHash('sha256').update(JSON.stringify(x.script)).digest('hex').slice(0, 12), GOLD = { 1: 'a90b0f3c2708', 2: 'e371fdc7df81' }, hash = digest(r), old = digest(unpackReplay('1.1.8.22021.h.501121005_0KDQsNC60LXRgtCw.h.xqin00x'));
+  if (r.script.laps !== RACE_LAPS) fail('в сценарии не то число кругов'); if (GOLD[1] !== old) fail(`старые ссылки показывают другую гонку (${old})`);
   if (GOLD[VERSION] !== hash) fail(`расчёт гонок изменился (${hash}): старые ссылки покажут другую гонку. Увеличьте VERSION в replay.js и впишите сюда новую сумму`);
 }

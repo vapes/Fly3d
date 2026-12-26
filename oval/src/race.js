@@ -1,10 +1,9 @@
 // Сценарий гонки: по заранее известному исходу (кто разобьётся, кто победит) строит движение машин.
 // Позиции просчитываются с шагом 1/60 с; план проверяется на столкновения и при неудаче строится заново.
-import { rng, LAPS } from './game.js';
+import { rng, LAPS as OVAL_LAPS } from './game.js';
 import { LAP } from './track.js';
 
 export const V = 84, TAU_START = 3.5;      // крейсерская скорость, разгон
-export const TOTAL = LAPS * LAP;
 export const DT = 1 / 60;
 export const CAR_L = 5.1, CAR_W = 2.0;
 const LAT_MIN = -5.5, LAT_MAX = 3.5;
@@ -15,8 +14,14 @@ const TAU = 2 * Math.PI;
 const sin = (x) => { x -= TAU * Math.round(x / TAU); const q = x * x; let a = x, r = x; for (let k = 2; k < 26; k += 2) { a *= -q / (k * (k + 1)); r += a; } return r; };
 const exp = (x) => { const y = x / 1024; let a = 1, r = 1; for (let k = 1; k < 9; k++) { a *= y / k; r += a; } for (let k = 0; k < 10; k++) r *= r; return r; };
 const S = (t) => V * (t - TAU_START * (1 - exp(-t / TAU_START)));
-export const FINISH_T = (() => { let a = 0, b = 200; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (S(m) < TOTAL) a = m; else b = m; } return b; })();
-export const END_T = FINISH_T + 14;
+// Длина гонки. «Большой овал» едет 3 круга, «Ночной» — 2: он вызывает setLaps перед расчётом, а playRace берёт число кругов из сценария
+export let LAPS, TOTAL, FINISH_T, END_T;
+export function setLaps(n) {
+  if (n === LAPS) return; LAPS = n; TOTAL = n * LAP;
+  let a = 0, b = 200; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (S(m) < TOTAL) a = m; else b = m; }
+  FINISH_T = b; END_T = b + 14;
+}
+setLaps(OVAL_LAPS);
 
 const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 const outCubic = (x) => { const u = 1 - Math.min(1, Math.max(0, x)); return 1 - u * u * u; };
@@ -197,10 +202,11 @@ export function encodeRace(plan) {
   // вторые разности: почти все числа короткие
   const pack = (a) => { const q = []; for (let f = 0; f < N + STEP; f += STEP) q.push(Math.round(a[Math.min(f, N - 1)] * 1000)); return q.map((v, k) => (k < 2 ? v : v - 2 * q[k - 1] + q[k - 2])); };
   const slow = events.filter((e) => e.type === 'hit' || (e.type === 'cross' && e.car === winner)).map((e) => [e.t, e.t + (e.type === 'hit' ? 1.5 : 0.45)]);
-  return { v: 1, winner, crashed, wreck, events, cross: cross.map((t) => (t < Infinity ? t : null)), slips, stop, grid, slow, s: tracks.s.map(pack), lat: tracks.lat.map(pack) };
+  return { v: 1, ...(LAPS !== OVAL_LAPS && { laps: LAPS }), winner, crashed, wreck, events, cross: cross.map((t) => (t < Infinity ? t : null)), slips, stop, grid, slow, s: tracks.s.map(pack), lat: tracks.lat.map(pack) };
 }
 
 export function playRace(d) {
+  setLaps(d.laps ?? OVAL_LAPS);
   const unpack = (a) => { const q = Float64Array.from(a); for (let k = 2; k < q.length; k++) q[k] += 2 * q[k - 1] - q[k - 2]; return q.map((v) => v / 1000); };
   const s = d.s.map(unpack), lat = d.lat.map(unpack), h = DT * STEP;
   const cubic = (a, x, k) => {                                     // Катмулл — Ром: значение и производная
