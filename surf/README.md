@@ -33,8 +33,14 @@
 |---|---|
 | `src/game.js` | логика раунда, работает в Node |
 | `src/wave.js` | форма волны по сечениям, шейдер воды |
-| `src/surfer.js` | серфер: IK, позы, кукла при падении; доска |
+| `src/surfer.js` | серфер: модель со скелетом, IK, позы, кукла при падении; доска |
 | `src/fx.js` | брызги и след доски |
-| `src/sky.js` | небо и острова |
+| `src/sky.js` | фото-небо и острова |
+| `assets/` | модель серфера (`man.glb`) и небо (`sky.webp`) |
 | `src/audio.js` | синтезированный звук и укулеле |
 | `src/main.js` | сценарий заезда, камера, интерфейс |
+
+## Авторство
+
+- Серфер: [Man](https://sketchfab.com/3d-models/man-568a4d4d287449c49ac85800d2e239de), автор savounited, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Изменения: убраны лишние части и анимации, текстуры и сетка сжаты, гидрокостюм добавлен шейдером.
+- Небо: [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), Poly Haven, CC0.
