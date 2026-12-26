@@ -79,7 +79,7 @@ function person(g, r, x, y, s) {
   if (r() < 0.35) { g.fillStyle = '#14161a'; g.fillRect(x + lean - hr * 0.65, hy - hr * 0.15, hr * 1.3, hr * 0.3); }
 }
 
-export function createWorld({ low = false, tex }) {
+export function createWorld({ laps = 3, low = false, tex }) {
   const root = new THREE.Group(), r = rng(12345), T = {};
   const st = new THREE.Group();      // неподвижное без теней, потом склеивается по материалам
   const cs = new THREE.Group();      // то же, но отбрасывает тень на полотно и поле
@@ -170,7 +170,7 @@ export function createWorld({ low = false, tex }) {
   for (const [s, l] of [[-7, -3.6], [-14, 2.4], [-21, -3.6]]) st.add(strip(() => [[l - 1.5, 0.015, 0], [l + 1.5, 0.015, 1]], lineM, { s0: s + 3, s1: s + 3.2, step: 0.3 }));
 
   // ---------- стена с рекламой, сетка, внешний откос
-  const ads = [['ТУРБОКВАС', '#d3141d', '#fff'], ['ШИНЫ «ЁЖ»', '#ffd21f', '#111'], ['БОРЩ-КОЛА', '#7c1146', '#ffd9e8'], ['ОВАЛ', '#ffffff', '#0d4fd6'], ['РЕССОРА', '#0d4fd6', '#fff'], ['МАСЛО 5W', '#0f8a4b', '#fff'], ['ГАЙКА+', '#f26a14', '#fff'], ['3 КРУГА', '#ffffff', '#d3141d']];
+  const ads = [['ТУРБОКВАС', '#d3141d', '#fff'], ['ШИНЫ «ЁЖ»', '#ffd21f', '#111'], ['БОРЩ-КОЛА', '#7c1146', '#ffd9e8'], ['ОВАЛ', '#ffffff', '#0d4fd6'], ['РЕССОРА', '#0d4fd6', '#fff'], ['МАСЛО 5W', '#0f8a4b', '#fff'], ['ГАЙКА+', '#f26a14', '#fff'], [laps + ' КРУГА', '#ffffff', '#d3141d']];
   const adTex = canvasTex(4096, 128, (g, w, h) => {
     ads.forEach(([s, bg, fg], i) => {
       const x = (i * w) / 8;

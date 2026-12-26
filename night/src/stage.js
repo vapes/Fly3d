@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import './safe.js';
 import { trackAt, LAP, OUT, R, HALF } from '../../oval/src/track.js';
+import { RACE_LAPS } from './config.js';
 import { createWorld } from '../../oval/src/world.js';
 import { createDebris, createPuffs } from '../../oval/src/models.js';
 import { createCar, WHEEL_R } from './car.js';
@@ -38,7 +39,7 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
   scene.fog = new THREE.FogExp2(0x141d30, 0.0042);
 
   // ---------- стадион ночью
-  const world = createWorld({ low: false, tex }); scene.add(world.root);
+  const world = createWorld({ low: false, tex, laps: RACE_LAPS }); scene.add(world.root);
   world.blimp.visible = false; world.sky.visible = false;
   world.root.traverse((o) => {
     if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material;
@@ -136,8 +137,28 @@ export function createStage({ canvas, tex, model, colors, low, report }) {
     h.end();
   }
 
+  // Портрет машины для карточки ставок: та же машина в том же свете, но одна и на прозрачном фоне. Снимается только при смене облика
+  const PW = 480, PH = 216, pRT = new THREE.WebGLRenderTarget(PW * 2, PH * 2, { type: THREE.HalfFloatType }), oRT = new THREE.WebGLRenderTarget(PW, PH), pCam = new THREE.PerspectiveCamera(11.5, PW / PH, 0.5, 40), pOrt = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const pQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms: { t: { value: pRT.texture } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
+    // фон залит отрицательным цветом: по нему видно, где машины нет
+    fragmentShader: `uniform sampler2D t; vec3 tone(vec3 x) { x *= 1.25; return clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.); }
+      void main() { ivec2 p = ivec2(gl_FragCoord.xy) * 2; vec4 s = vec4(0.); for (int i = 0; i < 4; i++) { vec3 c = texelFetch(t, p + ivec2(i & 1, i >> 1), 0).rgb; if (min(c.r, min(c.g, c.b)) > -.01) s += vec4(pow(tone(c), vec3(1. / 2.2)), 1.); }
+      gl_FragColor = vec4(s.rgb / max(s.a, 1.), s.a / 4.); }` })); pQuad.frustumCulled = false;
+  function portrait(i) {
+    const c = cars[i], m = c.group.matrixWorld, hid = scene.children.filter((o) => o !== c.group && !o.isLight && o.visible), bg = scene.background, col = renderer.getClearColor(new THREE.Color()), a = renderer.getClearAlpha();
+    hid.forEach((o) => { o.visible = false; }); scene.background = null;
+    pCam.position.set(-6.6, 2.5, 10.6).applyMatrix4(m); pCam.up.setFromMatrixColumn(m, 1); pCam.lookAt(v0.set(0, 0.6, 0).applyMatrix4(m)); pCam.updateMatrixWorld();
+    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false; renderer.setClearColor(new THREE.Color(-1, -1, -1), 1); renderer.setRenderTarget(pRT); renderer.clear(); renderer.render(scene, pCam);
+    renderer.setRenderTarget(oRT); renderer.render(pQuad, pOrt);
+    const px = new Uint8Array(PW * PH * 4); renderer.readRenderTargetPixels(oRT, 0, 0, PW, PH, px); renderer.setRenderTarget(null); renderer.setClearColor(col, a);
+    hid.forEach((o) => { o.visible = true; }); scene.background = bg;
+    const cv = document.createElement('canvas'), x = cv.getContext('2d'), im = x.createImageData(PW, PH); cv.width = PW; cv.height = PH; for (let y = 0; y < PH; y++) im.data.set(px.subarray((PH - 1 - y) * PW * 4, (PH - y) * PW * 4), y * PW * 4); x.putImageData(im, 0, 0);
+    return cv.toDataURL();
+  }
+
   const S = {
-    renderer, scene, camera, pcam, world, cars, debris, paintDebris, smoke, flame, bits, fire, post, scale: 1,
+    portrait, renderer, scene, camera, pcam, world, cars, debris, paintDebris, smoke, flame, bits, fire, post, scale: 1,
     size() { return [W, H]; },
     resize(w, h) {
       w = Math.max(2, Math.round(w * S.scale)); h = Math.max(2, Math.round(h * S.scale)); if (w === W && h === H) return;

@@ -104,10 +104,34 @@ const vars = (c) => `--c:${c.css};--ink:${c.ink}`;
 const num = (c) => `<span class="num" style="${vars(c)}">${c.num}</span>`;
 const title = (i) => `№${CARS[i].num} «${CARS[i].name}»`;
 const betName = (k) => (k[0] === 'w' ? 'придёт первой' : 'не разобьётся');
+// снимок машины на карточке: на что ставишь, видно сразу. Ключ — облик, поэтому постоянные машины снимаются один раз
+const photos = new Map(), lookKey = (i) => JSON.stringify({ ...cars[i].cfg, name: 0 });
+function takePhotos() {
+  const i = [0, 1, 2].find((k) => !photos.has(lookKey(k))); if (i == null) return;      // по одной за кадр
+  if (photos.size > 12) photos.clear(); photos.set(lookKey(i), stage.portrait(i));
+  CARS.forEach((_, k) => { const src = photos.get(lookKey(k)), el = $('cards').children[k]?.querySelector('.pic'); if (src && el && !el.firstChild) el.innerHTML = `<img src="${src}" alt="">`; });
+}
+// ---------- подписи над машинами: номер, имя и «ваша ставка»
+const _q = new THREE.Vector3(), LIFT = [];
+function drawLabels() {
+  const el = $('labels'), show = !garage && !resultShown && (state !== 'race' || t < FINISH_T + 2.4); el.hidden = !show; if (!show) return;
+  if (el.dataset.key !== String(CARS.map((c) => c.num + c.name + c.css))) { el.dataset.key = CARS.map((c) => c.num + c.name + c.css); el.innerHTML = CARS.map((c) => `<div style="${vars(c)}"><p><b>${c.num}</b><span></span></p><em>ваша ставка</em></div>`).join(''); CARS.forEach((c, i) => { el.children[i].querySelector('span').textContent = c.name; }); }
+  camera.updateMatrixWorld(); const placed = [];
+  const list = [0, 1, 2].map((i) => { const p = pose[i]; _q.copy(p.pos); _q.y += p.wreck ? 1.4 : 0.85; const d = camera.position.distanceTo(_q); _q.project(camera); return { i, d, x: (_q.x + 1) / 2 * W, y: (1 - _q.y) / 2 * H, on: _q.z < 1 && Math.abs(_q.x) < 1.02 && _q.y < 1.1 && _q.y > -1 && d > 2.5 }; }).sort((a, b) => a.d - b.d);
+  // машину, закрытую ближней, не подписываем: подпись легла бы на чужой кузов
+  const f = H / 2 / Math.tan(camera.fov * Math.PI / 360); list.forEach((q, k) => { if (list.slice(0, k).some((o) => Math.abs(o.x - q.x) < 1.9 * f / o.d && q.y > o.y - 4)) q.on = false; });
+  for (const q of list) {
+    const e = el.children[q.i], mine = !!(bets['w' + q.i] || bets['s' + q.i]); e.classList.toggle('bet-on', mine); e.classList.toggle('out', !!pose[q.i].wreck); e.style.opacity = q.on ? 1 : 0; if (!q.on) { LIFT[q.i] = null; continue; }
+    const h = mine ? 50 : 30, w = 58; let y = Math.max(q.y, state === 'bet' ? 110 : narrow ? 262 : 110); for (const o of placed) if (Math.abs(o.x - q.x) < w * 2 && y > o.y - o.h - 4 && y - h < o.y + 4) y = o.y - o.h - 6;      // подписи соседних машин не ложатся друг на друга
+    const x = Math.max(w + 4, Math.min(W - w - 4, q.x)), up = q.y - y; LIFT[q.i] = cutNow || LIFT[q.i] == null ? up : LIFT[q.i] + (up - LIFT[q.i]) * 0.15; placed.push({ x, y, h });
+    e.style.transform = `translate(${x.toFixed(1)}px, ${(q.y - LIFT[q.i]).toFixed(1)}px) translate(-50%, -100%)`; e.style.zIndex = 9 - placed.length;
+  }
+}
 function renderCards() {
   const old = document.activeElement, focus = $('cards').contains(old) ? (old.dataset.k ? `[data-k="${old.dataset.k}"]` : `[data-slot="${old.dataset.slot}"]`) : null;
   $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
     <header><b>${c.num}</b><span>${c.name}${c.mine ? '<small>ваша</small>' : ''}</span></header>
+    <div class="pic">${photos.has(lookKey(i)) ? `<img src="${photos.get(lookKey(i))}" alt="">` : ''}</div>
     <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Не разобьётся'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div>
     <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`).join('');
   for (const b of $('cards').querySelectorAll('.swap')) b.onclick = () => (slot === +b.dataset.slot ? withdraw() : enter(+b.dataset.slot));
@@ -156,6 +180,7 @@ function updateUI() {
     b.classList.toggle('has', !!v);
     b.querySelector('em').textContent = v ? v.toLocaleString('ru-RU') : '';
   }
+  [...$('cards').children].forEach((e, i) => e.classList.toggle('bet-on', !!(bets['w' + i] || bets['s' + i])));
 }
 function renderHistory() {
   $('history').innerHTML = history.length ? '<span>Побеждали</span>' + history.slice(0, innerWidth < 760 ? 6 : 10).map((c) => num(face(clean(c)))).join('') : '';
@@ -240,8 +265,8 @@ $('g-done').onclick = () => openGarage(false);
 function watch() {
   plan = playRace(race.script); evI = 0; lastOrder = ''; wall = (now() - race.startAt) / 1000; state = wall < 0 ? 'lights' : 'race';
   document.body.classList.add('racing');
-  $('mybets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => `<div class="tag" data-k="${k}">${num(CARS[+k[1]])}<span>${betName(k)}</span><b>${bets[k].toLocaleString('ru-RU')} × ${oddsFor(card, k).toFixed(2)}</b></div>`).join('');
-  $('stand').innerHTML = CARS.map((c, i) => `<li data-i="${i}"><b></b>${num(c)}<span>${c.name}</span><span class="gap"></span></li>`).join('');
+  $('mybets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => `<div class="tag" data-k="${k}">${num(CARS[+k[1]])}<span><strong>${CARS[+k[1]].name}</strong> ${betName(k)}</span><b>${bets[k].toLocaleString('ru-RU')} × ${oddsFor(card, k).toFixed(2)}</b></div>`).join('');
+  $('stand').innerHTML = CARS.map((c, i) => `<li data-i="${i}" class="${bets['w' + i] || bets['s' + i] ? 'bet-on' : ''}"><b></b>${num(c)}<span>${c.name}</span><span class="gap"></span></li>`).join('');
   showCam(); if (wall > 0.5) skipTo(); updateUI(); updateTower(true);
 }
 // пропустить то, что не увидели (вкладка была скрыта, вошли посреди гонки): последствия есть, взрывов и звуков нет
@@ -441,8 +466,8 @@ function updateCamera(dt0) {
     cp.set(ct.x + Math.sin(b) * 6 * tall, ct.y + 0.55 + 0.5 * tall * (0.6 + 0.4 * Math.sin(time * 0.21)), ct.z + Math.cos(b) * 6 * tall); fov = narrow ? 40 : 38; ap = 0.5;
     if (narrow) vy = H * 0.23; else vx = 178;
   } else if (state === 'bet') {
-    main = grid[0]; const a = Math.sin(time * 0.16); fp = pose[main].pos;
-    at(GRID[0][0] + 7.2 + a * 0.6, GRID[0][1] - 2.6 + a * 0.4, narrow ? 1.5 : 0.95, cp); at(GRID[0][0] - 1.5, GRID[0][1] + 1.1, narrow ? 0.1 : 0.5, ct);
+    main = grid[0]; const a = Math.sin(time * 0.16); fp = pose[grid[1]].pos; ap = 0.05;      // видны все три машины: по краям ближние, дальняя над отсчётом
+    at((narrow ? 7 : 6.5) + a * 0.5, 1.6 + a * 0.5, narrow ? 5.4 : 4.4, cp); at(narrow ? -14 : -12, -1.3, 0.3, ct);
     fov = narrow ? 58 : 40; vy = $('panel').offsetHeight / 2 - 24;
   } else if (state === 'lights') {
     main = grid[0]; fp = pose[main].pos; at(6 - lightsT * 1.6, -5.6, 0.9 + lightsT * 0.35, cp); at(-10, -0.4, 0.8, ct); fov = narrow ? 62 : 44;
@@ -516,7 +541,7 @@ function step(real) {
   const burn = plan ? [0, 1, 2].find((i) => plan.wreck[i]?.fire && t > plan.wreck[i].t + 1.2) : null;
   if (burn != null) { stage.fire.position.copy(pose[burn].pos); stage.fire.position.y += 1.4; stage.fire.intensity = 90 + 40 * Math.sin(time * 31) * Math.sin(time * 17); } else stage.fire.intensity = 0;
   if (bannerT > 0) { bannerT -= dt0; if (bannerT <= 0) $('banner').classList.remove('show'); }
-  const c = updateCamera(dt0), f = Math.min(1, dt > 0 ? sh / dt : 0);
+  const c = updateCamera(dt0); drawLabels(); const f = Math.min(1, dt > 0 ? sh / dt : 0);
   // положение камеры выдержку назад: между прошлым кадром и этим; на склейке смаза нет
   let blur = 0; pcam.position.copy(camera.position); pcam.quaternion.copy(camera.quaternion);
   if (!cutNow && f > 0) { pcam.position.lerp(lastP, f); pcam.quaternion.slerp(lastQ, f); trackAt(pose[c.main].s, 0, T); blur = Math.min(1, Math.abs((camera.position.x - pcam.position.x) * T.fx + (camera.position.z - pcam.position.z) * T.fz)); }
@@ -542,7 +567,7 @@ function playSound(real) {
     return { ...o, slip: state === 'race' && t < 1.4 ? 0.7 * (1 - t / 1.4) : p.slip > 0.15 ? p.slip : 0 };
   }), { crowd: garage ? 0 : state === 'race' ? (t > FINISH_T - 5 || shake > 0 ? 1 : 0.45) : state === 'bet' ? 0.2 : 0.7, slow: calm || state === 'lights' ? 1 : slow, hush: state === 'lights' ? 0.25 : calm ? 1 : slow, dt: real, cut: cutNow });
 }
-const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; };
+const draw = (real) => { const o = step(real); stage.render(o); cutNow = false; if (state === 'bet' && !garage) takePhotos(); };
 
 // чёткость сама снижается, если видеокарта не успевает, и гонка остаётся плавной
 let last = performance.now(), drawn = 0, ema = 16.7, slowFor = 0, paused = false;

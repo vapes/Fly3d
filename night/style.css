@@ -81,3 +81,18 @@ a { color: inherit; }
 @media (max-height: 520px) and (min-width: 600px) { #timer { --size: 108px; } #timer span { font-size: 12px; margin-top: 0; } .bet { gap: 6px; padding: 2px; } .bet span { font-size: 13px; white-space: nowrap; } .bet b { font-size: 16px; } }
 #music.off { opacity: .45; text-decoration: line-through; }
 @media (max-width: 480px) { .top-btns { gap: 5px; } }
+/* на что ставишь: снимок машины на карточке, рамка у карточки со ставкой, подписи над машинами на трассе */
+.pic { height: 96px; overflow: hidden; background: radial-gradient(closest-side, #ffffff24, #fff0); }
+.pic img { width: 100%; height: 100%; min-height: 0; object-fit: contain; pointer-events: none; }
+.car .bets { padding-top: 0; } .car.bet-on { box-shadow: 0 0 0 3px var(--flag); }
+#labels { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+#labels > div { position: absolute; left: 0; top: 0; display: grid; justify-items: center; padding-bottom: 8px; transition: opacity .15s; will-change: transform; }
+#labels p { margin: 0; display: flex; border-radius: 5px; overflow: hidden; background: #0a0f1ce6; font-size: 15px; line-height: 26px; white-space: nowrap; }
+#labels p b { padding: 0 7px; background: var(--c); color: var(--ink); font-style: italic; } #labels p span { padding: 0 8px; }
+#labels > div::after { content: ''; position: absolute; bottom: 2px; border: 6px solid transparent; border-top-color: #0a0f1ce6; border-bottom: 0; }
+#labels em { display: none; order: -1; margin-bottom: 2px; padding: 0 7px; border-radius: 4px; background: var(--flag); color: #221a00; font-style: normal; font-weight: 600; font-size: 13px; line-height: 18px; }
+#labels .bet-on em { display: block; } #labels .bet-on p { outline: 2px solid var(--flag); } #labels .out { filter: saturate(.4); }
+#stand li.bet-on { box-shadow: inset 4px 0 var(--flag); } .tag strong { font-weight: 600; }
+@media (max-width: 760px) { .pic { height: 54px; } .controls .act { padding: 0 4px; font-size: 15px; } #garage { order: 0; } }
+@media (max-height: 520px) and (min-width: 600px) { .pic { height: 46px; } }
+body:not(.racing) #labels { z-index: 3; }

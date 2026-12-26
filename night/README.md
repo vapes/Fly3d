@@ -35,6 +35,10 @@
 | `tools/shot.mjs` | снимки: `node night/tools/shot.mjs . 1280 720 bet enter garage t=9:nose wreck done` |
 | `tools/flicker.mjs` | мерцание: соседние кадры и карта дрожания, `node night/tools/flicker.mjs . имя t=9:front` |
 
+## На что ставишь
+
+На карточке ставок — снимок самой машины (`portrait` в `src/stage.js`, снимается один раз на облик). Над машинами на трассе висят номер и имя (`drawLabels` в `src/main.js`), у выбранных — «ваша ставка»; машину, закрытую другой, не подписываем.
+
 ## Сервер
 
 Гонка — 2 круга, число задаёт `RACE_LAPS` в `src/config.js`. При смене увеличьте `VERSION` в `src/replay.js` и добавьте строку в `LAPS_OF`: так старые ссылки на повтор продолжат открываться.
