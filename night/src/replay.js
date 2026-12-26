@@ -5,8 +5,8 @@
 import { planRace, encodeRace, setRules } from '../../oval/src/race.js';
 import { clean, HOUSE, RULES } from './config.js';
 
-export const VERSION = 3;
-const RULES_OF = { 1: { laps: 3 }, 2: { laps: 2 }, 3: RULES };      // старые ссылки открываются со своими правилами: первые — 3 круга, вторые — старт друг за другом
+export const VERSION = 4;
+const RULES_OF = { 1: { laps: 3 }, 2: { laps: 2 }, 3: { laps: 2, line: true }, 4: RULES };      // старые ссылки открываются со своими правилами: 1 — 3 круга, 2 — старт друг за другом, 3 — без особых аварий
 const LOOK = ['paint', 'light', 'finish', 'livery', 'wing', 'splitter', 'rim', 'glow'];
 const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const un64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));

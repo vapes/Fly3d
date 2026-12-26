@@ -88,3 +88,4 @@ a { color: inherit; }
 #stand li.bet-on { box-shadow: inset 4px 0 var(--flag); } .tag strong { font-weight: 600; }
 @media (max-width: 760px) { .pic { height: 54px; } .controls .act { padding: 0 4px; font-size: 15px; } #garage { order: 0; } }
 @media (max-height: 520px) and (min-width: 600px) { .pic { height: 46px; } }
+@media (min-width: 761px) and (max-width: 1100px) { #banner { font-size: 28px; white-space: nowrap; } }

@@ -103,7 +103,7 @@ function follow() {
 const vars = (c) => `--c:${c.css};--ink:${c.ink}`;
 const num = (c) => `<span class="num" style="${vars(c)}">${c.num}</span>`;
 const title = (i) => `№${CARS[i].num} «${CARS[i].name}»`;
-const betName = (k) => (k[0] === 'w' ? 'придёт первой' : 'не разобьётся');
+const betName = (k) => (k[0] === 'w' ? 'придёт первой' : 'финиширует');
 // снимок машины на карточке: на что ставишь, видно сразу. Ключ — облик, поэтому постоянные машины снимаются один раз
 const photos = new Map(), lookKey = (i) => JSON.stringify({ ...cars[i].cfg, name: 0 });
 function takePhotos() {
@@ -116,7 +116,7 @@ function renderCards() {
   $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
     <header><b>${c.num}</b><span>${c.name}${c.mine ? '<small>ваша</small>' : ''}</span></header>
     <div class="pic">${photos.has(lookKey(i)) ? `<img src="${photos.get(lookKey(i))}" alt="">` : ''}</div>
-    <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Не разобьётся'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div>
+    <div class="bets">${['w', 's'].map((m) => `<button class="bet" data-k="${m}${i}"><span>${m === 'w' ? 'Придёт первой' : 'Финиширует'}</span><b>x${oddsFor(card, m + i).toFixed(2)}</b><em></em></button>`).join('')}</div>
     <button class="swap" data-slot="${i}" ${round.cars[i].taken ? 'disabled' : ''}>${round.cars[i].taken ? 'Место занято' : c.mine ? 'Убрать мою' : 'Заменить на мою<small></small>'}</button></section>`).join('');
   for (const b of $('cards').querySelectorAll('.swap')) b.onclick = () => (slot === +b.dataset.slot ? withdraw() : enter(+b.dataset.slot));
   if (focus) $('cards').querySelector(focus)?.focus();
@@ -136,7 +136,7 @@ function place(k) {
   bets[k] = round2((bets[k] || 0) + add);
   sfx.chip(); sendBets();
 }
-// Заменить машину своей. Вместе с ней ставятся обе ставки: придёт первой и не разобьётся. При пересадке ставки едут следом
+// Заменить машину своей. Вместе с ней ставятся обе ставки: придёт первой и финиширует. При пересадке ставки едут следом
 const autoStake = (left, n) => Math.min(store.chip, Math.floor((left / n) * 100 + 1e-6) / 100);
 function enter(i) {
   if (state !== 'bet' || round.cars[i].taken) return;
@@ -260,16 +260,41 @@ function skipTo() {
 }
 const tagState = (k, cls) => $('mybets').querySelector(`[data-k="${k}"]`)?.classList.add(cls);
 
+const _w = new THREE.Vector3();
+function scatter(car, w) {                               // разлетаются колесо и куски кузова
+  const p = pose[car];
+  debris[car].forEach((d) => {
+    if (d.wheel) cars[car].wheels[w.side > 0 ? 1 : 0].visible = false;
+    d.o.visible = true; d.live = 6;
+    d.o.position.copy(p.pos).add(_v.set(Math.random() - 0.5, 0.8, Math.random() - 0.5));
+    d.v.copy(p.vel).multiplyScalar(0.35 + Math.random() * 0.45).add(_v.set(Math.random() * 10 - 5, 5 + Math.random() * 7, Math.random() * 10 - 5));
+    d.w.set(Math.random() * 12 - 6, Math.random() * 8 - 4, Math.random() * 12 - 6);
+  });
+}
 function onEvent(e, quiet) {
   const p = pose[e.car];
   if (quiet) {
     if (e.type === 'hit') { cars[e.car].crumple(e.car * 3 + race.id); cars[e.car].wheels[plan.wreck[e.car].side > 0 ? 1 : 0].visible = false; for (const k of ['w', 's']) tagState(k + e.car, 'dead'); }
+    if (e.type === 'bump') for (const i of [e.car, e.by]) { cars[i].crumple(i * 3 + race.id); for (const k of ['w', 's']) tagState(k + i, 'dead'); }
+    if (e.type === 'stall') { cars[e.car].lamps(0.12, 0.1); for (const k of ['w', 's']) tagState(k + e.car, 'dead'); }
     if (e.type === 'cross') { tagState('s' + e.car, 'won'); if (e.car === plan.winner) CARS.forEach((_, i) => tagState('w' + i, i === plan.winner ? 'won' : 'dead')); }
     return;
   }
   if (e.type === 'slip') sfx.screech(0.6);
   if (e.type === 'blow') { sfx.blow(); }
-  if (e.type === 'hit') {
+  if (e.type === 'stall') {
+    sfx.blow(); cars[e.car].lamps(0.12, 0.1); banner(`Не завелась! ${title(e.car)}`, 'bad', 3);
+    for (const k of ['w', 's']) tagState(k + e.car, 'dead');
+  }
+  // занесло — камера заранее переходит на двоих, чтобы удар было видно
+  if (e.type === 'skid') { sfx.screech(1); shot = { mode: 'pile', car: e.car, by: e.by, until: t + 2.5 }; }
+  if (e.type === 'bump') {
+    sfx.crash(); shake = 1; banner(`Столкновение! №${CARS[e.car].num} и №${CARS[e.by].num}`, 'bad', 3);
+    for (const i of [e.car, e.by]) { cars[i].crumple(i * 3 + race.id); for (const k of ['w', 's']) tagState(k + i, 'dead'); scatter(i, plan.wreck[i]); }
+    _w.copy(pose[e.car].pos).lerp(pose[e.by].pos, 0.5); for (let i = 0; i < 60; i++) spark(_w, p.vel, 0xffc46a, 1.2);
+  }
+  if (e.type === 'hit' && plan.wreck[e.car].kind === 'pile') { sfx.land(); shake = Math.max(shake, 0.6); for (let i = 0; i < 20; i++) { spark(p.pos, p.vel, 0xffc46a, 0.9); if (plan.wreck[e.car].side < 0) dust(p.pos, p.vel); } }
+  else if (e.type === 'hit') {
     const w = plan.wreck[e.car];
     sfx.crash();
     cars[e.car].crumple(e.car * 3 + race.id);
@@ -279,13 +304,7 @@ function onEvent(e, quiet) {
     shot = { mode: 'wreck', car: e.car, until: t + 4.3, seed: Math.random() };
     for (let i = 0; i < 46; i++) spark(p.pos, p.vel, w.side > 0 ? 0xffc46a : 0xc99a5a, 1);
     if (w.side < 0) for (let i = 0; i < 26; i++) dust(p.pos, p.vel);
-    debris[e.car].forEach((d, i) => {
-      if (d.wheel) cars[e.car].wheels[w.side > 0 ? 1 : 0].visible = false;
-      d.o.visible = true; d.live = 6;
-      d.o.position.copy(p.pos).add(_v.set(Math.random() - 0.5, 0.8, Math.random() - 0.5));
-      d.v.copy(p.vel).multiplyScalar(0.35 + Math.random() * 0.45).add(_v.set(Math.random() * 10 - 5, 5 + Math.random() * 7, Math.random() * 10 - 5));
-      d.w.set(Math.random() * 12 - 6, Math.random() * 8 - 4, Math.random() * 12 - 6);
-    });
+    scatter(e.car, w);
   }
   if (e.type === 'land') { sfx.land(); shake = Math.max(shake, 0.5); for (let i = 0; i < 14; i++) { spark(p.pos, p.vel, 0xffb050, 0.7); if (i % 2) dust(p.pos, p.vel); } }
   if (e.type === 'cross' && e.car === plan.winner) {
@@ -323,7 +342,7 @@ function finish() {
   const o = plan.order;
   $('podium').innerHTML = o.map((i, k) => {
     const c = CARS[i], out = !!plan.wreck[i];
-    return `<div class="pl ${k ? '' : 'first'} ${out ? 'out' : ''}"><b>${k + 1}</b>${num(c)}<span>${c.name}</span><i>${out ? 'разбилась' : k ? '+' + (plan.cross[i] - plan.cross[o[0]]).toFixed(2).replace('.', ',') + ' с' : 'первая'}</i></div>`;
+    return `<div class="pl ${k ? '' : 'first'} ${out ? 'out' : ''}"><b>${k + 1}</b>${num(c)}<span>${c.name}</span><i>${out ? (plan.wreck[i].kind === 'stall' ? 'не завелась' : 'разбилась') : k ? '+' + (plan.cross[i] - plan.cross[o[0]]).toFixed(2).replace('.', ',') + ' с' : 'первая'}</i></div>`;
   }).join('');
   $('res-bets').hidden = $('res-total').hidden = !total();
   $('res-bets').innerHTML = BET_KEYS.filter((k) => bets[k]).map((k) => {
@@ -354,14 +373,14 @@ function updateTower(force) {
     li.style.top = k * 38 + 'px';
     li.classList.toggle('out', x.out);
     li.firstChild.textContent = k + 1;
-    li.lastChild.textContent = x.out ? 'авария' : k === 0 ? (t > 0 ? 'лидер' : '') : t < 1 ? '' : '+' + (x.cross < Infinity ? x.cross - st[0].cross : Math.max(0, lead - x.s) / V).toFixed(2).replace('.', ',');
+    li.lastChild.textContent = x.out ? (plan.wreck[x.i].kind === 'stall' ? 'сход' : 'авария') : k === 0 ? (t > 0 ? 'лидер' : '') : t < 1 ? '' : '+' + (x.cross < Infinity ? x.cross - st[0].cross : Math.max(0, lead - x.s) / V).toFixed(2).replace('.', ',');
   });
   const key = lap + (lead >= TOTAL) + st.map((x) => x.i + '' + x.out).join();
   if (key !== lastOrder || force) { lastOrder = key; drawPylon(st); }
 }
 // ================= Частицы =================
 const _v = new THREE.Vector3(), _p = new THREE.Vector3();
-const rnd = (a) => (Math.random() - 0.5) * a;
+const smoothstep = THREE.MathUtils.smoothstep, rnd = (a) => (Math.random() - 0.5) * a;
 function spark(p, vel, color, k) {
   _p.copy(p).add(_v.set(rnd(1.6), 0.4 + Math.random() * 0.5, rnd(1.6)));
   fire.add(_p, _v.set(vel.x * 0.5 * Math.random() + rnd(16) * k, 2 + Math.random() * 9 * k, vel.z * 0.5 * Math.random() + rnd(16) * k), { color, size: 0.16 + Math.random() * 0.2, grow: -0.08, life: 0.4 + Math.random() * 0.8, alpha: 1, spark: true, g: 14, drag: 0.5, floor: p.y - 0.6 });
@@ -377,7 +396,10 @@ function effects(dt) {
   const n = Math.min(4, Math.floor(emit)); emit -= Math.floor(emit);
   for (let k = 0; k < n; k++) for (let i = 0; i < 3; i++) {
     const p = pose[i], w = plan.wreck[i];
-    if (p.wreck) {
+    if (p.wreck && w.kind === 'stall') {                 // дым из-под капота: сначала хлопок, потом всё гуще
+      if (t < 0.5 || (t > 14 && k)) continue; const a = cars[i].look.head;
+      _p.set(rnd(a[0]), a[1] + 0.25, a[2] - 0.75).applyMatrix4(mats[i]); smoke.add(_p, _v.set(rnd(0.9) + 0.5, 1.6 + Math.random() * 1.5, rnd(0.9)), { color: k % 3 ? 0xffffff : 0x9a9da2, size: 0.9, grow: 2, life: 2 + Math.random() * 1.4, alpha: Math.min(0.85, (t - 0.4) * 0.9), drag: 0.35 });
+    } else if (p.wreck) {
       const x = t - w.t;
       if (x < w.hit) tireSmoke(p.pos, p.vel);
       else if (p.v > 3 && p.h < 0.4) { if (p.lat > IN) { if (k % 2) spark(p.pos, p.vel, 0xffb65c, 0.5); } else dust(p.pos, p.vel); }
@@ -423,7 +445,7 @@ function placeCars(dt, sh) {
     if (had && dt > 0) p.vel.subVectors(p.pos, had).divideScalar(dt); else p.vel.set(0, 0, 0);
     if (p.vel.length() > 200) p.vel.set(0, 0, 0);
     const don = p.wreck ? 0 : p.donut, wf = (p.v + 7.8 * don) / (WHEEL_R * CS), w = p.v / (WHEEL_R * CS) + 60 * don; spin[i] = Math.min(0.5, w * sh * 0.5);
-    trackAt(p.s, p.lat, T); const steer = p.wreck ? 0.35 : -(p.yaw - p.turn) * 0.9 + (T.bank > 0.25 ? 0.05 : 0);
+    trackAt(p.s, p.lat, T); const steer = p.wreck ? (plan.wreck[i].kind === 'stall' ? 0 : 0.35) : -(p.yaw - p.turn) * 0.9 + (T.bank > 0.25 ? 0.05 : 0);
     c.wheels.forEach((o, k) => { o.rotation.order = 'YXZ'; o.rotation.x = (o.rotation.x + (k < 2 ? wf : w) * dt) % 6.28318; if (k < 2) o.rotation.y = steer; });
     c.body.rotation.x = plan && t > 0 && t < 4 && !p.wreck ? -0.016 * Math.min(1, t * 2) * (1 - t / 4) : 0;
     c.body.rotation.z = 0.035 * don;                     // крен кузова наружу круга
@@ -434,9 +456,12 @@ const at = (s, lat, y, out) => { trackAt(s, lat, T); return out.set(T.x, T.y + y
 const AUTO = ['nose', 'chase', 'side', 'heli', 'front', 'turn', 'low', 'nose', 'heli', 'chase'];
 function pickShot() {
   if (shot && t < shot.until) return;
+  if (shot?.mode === 'pile') { const q = (i) => plan.wreck[i].flips * 2 + plan.wreck[i].fire, car = q(shot.by) > q(shot.car) ? shot.by : shot.car; shot = { mode: 'wreck', car, until: t + 3.6 }; return; }      // после удара — за той, что кувыркается
   const left = FINISH_T - t;
   if (left < 0.75) { shot = { mode: 'finish', until: 1e9 }; return; }
   if (left < 5.5) { shot = { mode: 'chase', until: FINISH_T - 0.75 }; return; }
+  const dead = t < 1 ? plan.wreck.findIndex((w) => w?.kind === 'stall') : -1;
+  if (dead >= 0) { shot = { mode: 'stall', car: dead, until: 4.4 }; return; }
   shot = { mode: t < 1 && GRID !== STAGGER ? 'front' : AUTO[cutI++ % AUTO.length], until: Math.min(t + 4.6, FINISH_T - 5.4) };
   if (shot.until - t < 2) shot.until = FINISH_T - 5.4;
 }
@@ -475,7 +500,13 @@ function updateCamera(dt0) {
       shot.s ??= sMax + V * 2.6; at(shot.s, -13, 2.2, cp); at(mid, -0.5, 0.6, ct); fp = lead.pos; ap = 0.25;
       fov = THREE.MathUtils.clamp(2 * Math.atan((9 + span * 0.7) * wide / Math.max(8, cp.distanceTo(ct))) * 57.3 * 0.8, 14, 62);
     } else if (mode === 'board') { main = by.at(-1); const p = pose[main]; cp.copy(p.pos).addScaledVector(p.fwd, 0.55).add(_v.set(0, 0.62, 0)); ct.copy(p.pos).addScaledVector(p.fwd, 16); ct.y += 0.1; fov = narrow ? 78 : 64; ap = 0; }
-    else if (mode === 'wreck' || mode === 'wreck0') {
+    else if (mode === 'stall' || (mode === 'wreck0' && plan.wreck[my].kind === 'stall')) {       // соперники уже уехали, а эта дымит на решётке
+      const i = mode === 'stall' ? shot.car : my, p = pose[i], q = smoothstep(t, 0.6, 2.6); main = i; fp = p.pos; ap = 0.2;
+      at(p.s + (13 - 5.5 * q) * wide, p.lat - 3.4 + q, 1.7 - 0.3 * q, cp); at(p.s + 1, p.lat * q - (1 - q), 0.75, ct); fov = narrow ? 52 : 40;
+    } else if (mode === 'pile') {                         // едем впереди двоих: видно занос, удар и куда их раскидало
+      const a = pose[shot.car], b = pose[shot.by], gap = Math.abs(a.s - b.s); main = shot.car; ct.copy(a.pos).lerp(b.pos, 0.45); fp = a.pos; ap = 0.12;
+      at(Math.max(a.s, b.s) + (9 + gap * 0.25) * wide, -7 + 0.15 * a.lat, 2.6 + gap * 0.06, cp); fov = narrow ? 58 : 44;
+    } else if (mode === 'wreck' || mode === 'wreck0') {
       const i = mode === 'wreck0' ? my : shot.car, p = pose[i], w = plan.wreck[i], x = Math.min(6, t - w.t); main = i; fp = p.pos; ap = 0.3;
       at(p.s + 11 - x * 1.5, w.side > 0 ? -15 : 3, 2.4 + x * 0.35, cp); ct.copy(p.pos); ct.y += 0.3; fov = narrow ? 56 : 42;
       if (w.side > 0 && x > 1.7) at(p.s + 11 - x * 1.5, -15 + (x - 1.7) * 5, 2.4 + x * 0.35, cp);
@@ -492,7 +523,7 @@ function updateCamera(dt0) {
   camera.setViewOffset(W, H, offX, offY, W, H); camera.updateProjectionMatrix();
   pcam.projectionMatrix.copy(camera.projectionMatrix); pcam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
   if (key !== shotKey) { shotKey = key; cutNow = true; }
-  return { main, still: /^(turn|wreck|finish|winner)/.test(key), dist: fp ? fp.distanceTo(cp) : cp.distanceTo(ct), ap };
+  return { main, still: /^(turn|stall|wreck|finish|winner)/.test(key), dist: fp ? fp.distanceTo(cp) : cp.distanceTo(ct), ap };
 }
 
 // ================= Кадр =================
@@ -548,6 +579,7 @@ function playSound(real) {
     if (garage) return { ...o, g: i ? 0 : 0.5 * near, rev: blip > 0 ? 0.2 + 0.6 * Math.max(0, Math.sin((1.5 - blip) * 8.4)) : 0.03 };
     if (state === 'bet') return { ...o, g: 0, rev: 0.03 };
     if (state === 'lights') return { ...o, rev: 0.12 + 0.5 * Math.max(0, Math.sin(time * (5.2 + i * 0.7) + i * 2)) * Math.min(1, lightsT / 1.5) };      // перегазовки на старте
+    if (p.wreck && plan.wreck[i].kind === 'stall') return { ...o, g: t < 1.3 ? near : 0, rev: t < 1.3 ? 0.03 + 0.3 * Math.max(0, Math.sin(t * 19)) * (1 - t / 1.3) : 0 };      // стартер крутит, мотор чихает и глохнет
     if (p.wreck) return { ...o, g: p.v > 4 && p.h < 0.1 ? near : 0, v: 0, rev: 0, slip: 0.7 };
     if (p.donut > 0.1) return { ...o, rev: 0.7 + 0.12 * Math.sin(time * 9), slip: 0.8 };
     return { ...o, slip: state === 'race' && t < 1.4 ? 0.7 * (1 - t / 1.4) : p.slip > 0.15 ? p.slip : 0 };
