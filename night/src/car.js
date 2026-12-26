@@ -170,8 +170,10 @@ export function createCar(model) {
       if (GLOWS[c.glow][1]) this.glow.set(GLOWS[c.glow][1]).multiplyScalar(5); else this.glow.set(0, 0, 0);
       this.repair();
     },
-    repair() { this.wrecked = false; U.value.set(0, 0); const c = this.cfg; K.wing.visible = c.wing === 2; K.duck.visible = c.wing === 1; K.split.visible = c.splitter; wheels.forEach((w) => { w.visible = true; }); this.lamps(1, 0.5); },
+    repair() { this.wrecked = this.dented = false; U.value.set(0, 0); const c = this.cfg; K.wing.visible = c.wing === 2; K.duck.visible = c.wing === 1; K.split.visible = c.splitter; wheels.forEach((w) => { w.visible = true; }); this.lamps(1, 0.5); },
     crumple(seed) { this.wrecked = true; U.value.set(1, seed % 6.28); K.wing.visible = K.duck.visible = K.split.visible = false; this.lamps(0, 0); },
+    // помята, но едет: кузов смят слабее, одна фара разбита, крылья на месте
+    dent(seed) { this.dented = true; U.value.set(0.85, seed % 6.28); K.split.visible = false; },
     head: 1, dimHead(v) { for (const m of lampsF) m.emissiveIntensity = v ? 0.6 * this.head : 55 * this.head * m.userData.k; },   // на время зеркального кадра
     lamps(front, rear) { this.head = front; for (const m of lampsF) m.emissiveIntensity = 55 * front * m.userData.k; for (const m of lampsR) m.emissiveIntensity = 30 * rear; },
     setEnv(t) { group.traverse((o) => { if (o.isMesh) o.material.envMap = t; }); },

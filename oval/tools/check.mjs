@@ -4,7 +4,7 @@ import { makeCard, drawOutcome, settle, BET_KEYS, oddsFor, rng } from '../src/ga
 import { planRace, gridOrder, setRules, FINISH_T, END_T, TOTAL } from '../src/race.js';
 
 const N = Number(process.argv[2]) || 1000;
-if (process.argv[3] === 'night') setRules({ laps: 2, line: true, cases: true });
+if (process.argv[3] === 'night') setRules({ laps: 2, line: true, cases: 2 });
 const fail = (m) => { console.error('ОШИБКА: ' + m); process.exit(1); };
 
 // 1. RTP: точный по вероятностям и по розыгрышам

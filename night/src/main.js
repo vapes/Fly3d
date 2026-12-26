@@ -268,6 +268,7 @@ function onEvent(e, quiet) {
   if (quiet) {
     if (e.type === 'hit') { cars[e.car].crumple(e.car * 3 + race.id); cars[e.car].wheels[plan.wreck[e.car].side > 0 ? 1 : 0].visible = false; for (const k of ['w', 's']) tagState(k + e.car, 'dead'); }
     if (e.type === 'bump') for (const i of [e.car, e.by]) { cars[i].crumple(i * 3 + race.id); for (const k of ['w', 's']) tagState(k + i, 'dead'); }
+    if (e.type === 'dent') cars[e.car].dent(e.car * 3 + race.id);
     if (e.type === 'stall') { cars[e.car].lamps(0.12, 0.1); for (const k of ['w', 's']) tagState(k + e.car, 'dead'); }
     if (e.type === 'cross') { tagState('s' + e.car, 'won'); if (e.car === plan.winner) CARS.forEach((_, i) => tagState('w' + i, i === plan.winner ? 'won' : 'dead')); }
     return;
@@ -278,6 +279,15 @@ function onEvent(e, quiet) {
     sfx.blow(); cars[e.car].lamps(0.12, 0.1); banner(`Не завелась! ${title(e.car)}`, 'bad', 3);
     for (const k of ['w', 's']) tagState(k + e.car, 'dead');
   }
+  // отказали тормоза: до самого удара неизвестно, чем кончится
+  if (e.type === 'brakes') { sfx.screech(1); banner(`Отказали тормоза! ${title(e.car)}`, 'bad', 1.4); shot = { mode: 'wall', car: e.car, until: t + 3.6 }; }
+  if (e.type === 'dent') {
+    sfx.crash(); shake = 0.8; cars[e.car].dent(e.car * 3 + race.id); banner(`Удар о стену! ${title(e.car)} едет дальше`, 'bad', 2.6);
+    trackAt(p.s, p.lat + 1, T); _w.set(T.x, T.y + 0.5, T.z); for (let i = 0; i < 40; i++) spark(_w, p.vel, 0xffc46a, 1);
+    const d = debris[e.car].find((x) => !x.wheel); if (d) { d.o.visible = true; d.live = 6; d.o.position.copy(p.pos); d.v.copy(p.vel).multiplyScalar(0.6).add(_v.set(rnd(4), 7, rnd(4))); d.w.set(rnd(12), rnd(8), rnd(12)); }
+  }
+  if (e.type === 'nudge') shot = { mode: 'spin', car: e.car, until: t + 5.2 };
+  if (e.type === 'spin') { sfx.land(); sfx.screech(1); shake = 0.5; banner(`Толчок! ${title(e.car)} развернуло`, 'bad', 2.6); _w.copy(p.pos).lerp(pose[e.by].pos, 0.5); for (let i = 0; i < 24; i++) spark(_w, p.vel, 0xffc46a, 0.8); }
   // занесло — камера заранее переходит на двоих, чтобы удар было видно
   if (e.type === 'skid') { sfx.screech(1); shot = { mode: 'pile', car: e.car, by: e.by, until: t + 2.5 }; }
   if (e.type === 'bump') {
@@ -397,10 +407,15 @@ function effects(dt) {
       else if (p.v > 3 && p.h < 0.4) { if (p.lat > IN) { if (k % 2) spark(p.pos, p.vel, 0xffb65c, 0.5); } else dust(p.pos, p.vel); }
       if (x > w.hit && Math.random() < (x < 6 ? 0.75 : 0.4)) smoke.add(_p.copy(p.pos).add(_v.set(rnd(1), 0.5, rnd(1))), _v.set(rnd(1) + 1.2, 2.5 + Math.random() * 1.8, rnd(1)), { color: w.fire ? 0x26262a : 0x9a9c9f, size: 1.3, grow: 2.6, life: 1.8 + Math.random(), alpha: 0.5, drag: 0.4 });
       if (w.fire && x > 1.2) fire.add(_p.copy(p.pos).add(_v.set(rnd(1.6), 0.1 + Math.random() * 0.5, rnd(1.6))), _v.set(rnd(0.8) + 0.4, 2 + Math.random() * 2.5, rnd(0.8)), { flame: true, size: 1.1 + Math.random() * 0.7, grow: 0.3, life: 0.45 + Math.random() * 0.45, alpha: 0.85, drag: 0.3 });
+    } else if (p.lat < IN + 0.8 && p.v > 3) {             // вынесло на траву
+      dust(p.pos, p.vel);
+    } else if (p.lat > 6.6) {                            // трётся бортом о стену
+      trackAt(p.s, p.lat + 1, T2); spark(_p.set(T2.x, T2.y + 0.4, T2.z).clone(), p.vel, 0xffb65c, 0.6);
     } else if (p.donut > 0.1 || p.slip > 0.25 || (t < 1.6 && t > 0 && state === 'race')) {
       _v.copy(p.fwd).multiplyScalar(-1.4); tireSmoke(_p.copy(p.pos).add(_v).clone(), p.vel, p.donut ? 0.5 : 0.35);
     } else if (t > FINISH_T && p.v > 8 && p.v < V * 0.8 && k % 2) tireSmoke(p.pos, p.vel, 0.12);
   }
+  for (let i = 0; i < 3; i++) if (cars[i].dented && !pose[i].wreck && n && Math.random() < 0.6) smoke.add(_p.set(rnd(1), 0.9, 1.5).applyMatrix4(mats[i]), _v.set(rnd(1), 1.5, rnd(1)), { color: 0x9a9c9f, size: 0.6, grow: 2, life: 0.8 + Math.random() * 0.6, alpha: 0.3, drag: 0.6 });      // помятая слегка дымит
   for (const list of debris) for (const d of list) {
     if (!d.o.visible) continue;
     d.live -= dt;
@@ -441,7 +456,7 @@ function placeCars(dt, sh) {
     c.wheels.forEach((o, k) => { o.rotation.order = 'YXZ'; o.rotation.x = (o.rotation.x + (k < 2 ? wf : w) * dt) % 6.28318; if (k < 2) o.rotation.y = steer; });
     c.body.rotation.x = plan && t > 0 && t < 4 && !p.wreck ? -0.016 * Math.min(1, t * 2) * (1 - t / 4) : 0;
     c.body.rotation.z = 0.035 * don;                     // крен кузова наружу круга
-    if (!p.wreck) c.lamps(1, t > FINISH_T && p.v > 1 ? 1 : 0.45);
+    if (!p.wreck) c.lamps(c.dented ? 0.45 : 1, t > FINISH_T && p.v > 1 ? 1 : 0.45);
   }
 }
 const at = (s, lat, y, out) => { trackAt(s, lat, T); return out.set(T.x, T.y + y, T.z); };
@@ -497,6 +512,10 @@ function updateCamera(dt0) {
     else if (mode === 'stall' || (mode === 'wreck0' && plan.wreck[my].kind === 'stall')) {       // соперники уже уехали, а эта дымит на решётке
       const i = mode === 'stall' ? shot.car : my, p = pose[i], q = smoothstep(t, 0.6, 2.6); main = i; fp = p.pos; ap = 0.2;
       at(p.s + (13 - 5.5 * q) * wide, p.lat - 3.4 + q, 1.7 - 0.3 * q, cp); at(p.s + 1, p.lat * q - (1 - q), 0.75, ct); fov = narrow ? 52 : 40;
+    } else if (mode === 'wall') {                         // с внутренней стороны виража: видно стену и удар
+      const p = pose[shot.car], x = t - (shot.t0 ??= t); main = shot.car; fp = p.pos; ap = 0.25; at(p.s + (12 - x * 1.4) * wide, -7.6 - (narrow ? 1.5 : 0), 1.9, cp); ct.copy(p.pos); ct.y += 0.2; fov = narrow ? 46 : 34;
+    } else if (mode === 'spin') {                         // с травы: разворачивает прямо на камеру
+      const p = pose[shot.car]; main = shot.car; fp = p.pos; ap = 0.2; at(p.s + 9 * wide, Math.min(-17, p.lat - 9 * wide), 2.1, cp); ct.copy(p.pos); ct.y += 0.2; fov = narrow ? 46 : 34;
     } else if (mode === 'pile') {                         // едем впереди двоих: видно занос, удар и куда их раскидало
       const a = pose[shot.car], b = pose[shot.by], gap = Math.abs(a.s - b.s); main = shot.car; ct.copy(a.pos).lerp(b.pos, 0.45); fp = a.pos; ap = 0.12;
       at(Math.max(a.s, b.s) + (9 + gap * 0.25) * wide, -7 + 0.15 * a.lat, 2.6 + gap * 0.06, cp); fov = narrow ? 58 : 44;
@@ -517,7 +536,7 @@ function updateCamera(dt0) {
   camera.setViewOffset(W, H, offX, offY, W, H); camera.updateProjectionMatrix();
   pcam.projectionMatrix.copy(camera.projectionMatrix); pcam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
   if (key !== shotKey) { shotKey = key; cutNow = true; }
-  return { main, still: /^(turn|stall|wreck|finish|winner)/.test(key), dist: fp ? fp.distanceTo(cp) : cp.distanceTo(ct), ap };
+  return { main, still: /^(turn|stall|spin|wall|wreck|finish|winner)/.test(key), dist: fp ? fp.distanceTo(cp) : cp.distanceTo(ct), ap };
 }
 
 // ================= Кадр =================
