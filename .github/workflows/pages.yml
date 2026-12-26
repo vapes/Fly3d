@@ -29,6 +29,7 @@ jobs:
           node roulette/tools/rtp.mjs 50000
           node roulette/tools/check.mjs 500
           node oval/tools/check.mjs 500
+          node oval/tools/check.mjs 500 2
           node night/tools/check.mjs
 
       - name: Build site folder

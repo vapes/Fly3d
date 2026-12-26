@@ -2,10 +2,11 @@
 // Вид: версия.номер.зерно.исход.машина.машина.машина.контроль — в исходе победитель, разбившиеся и места на старте.
 // Зерно даёт ту же гонку в любом браузере (planRace считает без Math.sin и Math.exp, они у браузеров разные).
 // Если меняется сам расчёт гонок, увеличьте VERSION: старые ссылки честно скажут, что устарели.
-import { planRace, encodeRace } from '../../oval/src/race.js';
-import { clean, HOUSE } from './config.js';
+import { planRace, encodeRace, setLaps } from '../../oval/src/race.js';
+import { clean, HOUSE, RACE_LAPS } from './config.js';
 
-export const VERSION = 1;
+export const VERSION = 2;
+const LAPS_OF = { 1: 3, 2: RACE_LAPS };      // первые ссылки — гонки на 3 круга, они открываются как были
 const LOOK = ['paint', 'light', 'finish', 'livery', 'wing', 'splitter', 'rim', 'glow'];
 const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const un64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
@@ -22,12 +23,13 @@ export function unpackReplay(code) {
   try {
     const cut = code.lastIndexOf('.'), s = code.slice(0, cut); if (code.length > 400 || sum(s) !== code.slice(cut + 1)) return null;
     const [v, id, seed, o, ...cars] = s.split('.'), winner = +o[0], crashed = [0, 1, 2].map((i) => !!(+o[1] & (1 << i))), grid = [...o.slice(2)].map(Number);
-    if (+v !== VERSION || cars.length !== 3 || !/^[0-2][0-6][0-2]{3}$/.test(o) || new Set(grid).size !== 3 || crashed[winner] || !/^[0-9a-z]{1,7}$/.test(seed) || !/^[0-9a-z]{1,8}$/.test(id)) return null;
+    if (!Object.hasOwn(LAPS_OF, v) || cars.length !== 3 || !/^[0-2][0-6][0-2]{3}$/.test(o) || new Set(grid).size !== 3 || crashed[winner] || !/^[0-9a-z]{1,7}$/.test(seed) || !/^[0-9a-z]{1,8}$/.test(id)) return null;
     const look = (c, i) => {
       if (c === 'h') return HOUSE[i]; let model = 0; if (c[0] === 'm') { model = +c[1]; c = c.slice(2); }      // m1, m2 — модель; у суперкара пометки нет
       const at = c.indexOf('_');
       const car = { model, num: c.slice(8, at), name: un64(c.slice(at + 1)) }; LOOK.forEach((k, j) => { car[k] = parseInt(c[j], 36); }); car.splitter = !!car.splitter; return clean(car);
     };
+    setLaps(LAPS_OF[v]);
     return { id: parseInt(id, 36), script: encodeRace(planRace({ winner, crashed }, parseInt(seed, 36), grid)), cars: cars.map((c, i) => ({ mine: false, car: look(c, i) })) };
   } catch { return null; }
 }
