@@ -111,22 +111,6 @@ function takePhotos() {
   if (photos.size > 12) photos.clear(); photos.set(lookKey(i), stage.portrait(i));
   CARS.forEach((_, k) => { const src = photos.get(lookKey(k)), el = $('cards').children[k]?.querySelector('.pic'); if (src && el && !el.firstChild) el.innerHTML = `<img src="${src}" alt="">`; });
 }
-// ---------- подписи над машинами: номер, имя и «ваша ставка»
-const _q = new THREE.Vector3(), LIFT = [];
-function drawLabels() {
-  const el = $('labels'), show = !garage && !resultShown && (state !== 'race' || t < FINISH_T + 2.4); el.hidden = !show; if (!show) return;
-  if (el.dataset.key !== String(CARS.map((c) => c.num + c.name + c.css))) { el.dataset.key = CARS.map((c) => c.num + c.name + c.css); el.innerHTML = CARS.map((c) => `<div style="${vars(c)}"><p><b>${c.num}</b><span></span></p><em>ваша ставка</em></div>`).join(''); CARS.forEach((c, i) => { el.children[i].querySelector('span').textContent = c.name; }); }
-  camera.updateMatrixWorld(); const placed = [];
-  const list = [0, 1, 2].map((i) => { const p = pose[i]; _q.copy(p.pos); _q.y += p.wreck ? 1.4 : 0.85; const d = camera.position.distanceTo(_q); _q.project(camera); return { i, d, x: (_q.x + 1) / 2 * W, y: (1 - _q.y) / 2 * H, on: _q.z < 1 && Math.abs(_q.x) < 1.02 && _q.y < 1.1 && _q.y > -1 && d > 2.5 }; }).sort((a, b) => a.d - b.d);
-  // машину, закрытую ближней, не подписываем: подпись легла бы на чужой кузов
-  const f = H / 2 / Math.tan(camera.fov * Math.PI / 360); list.forEach((q, k) => { if (list.slice(0, k).some((o) => Math.abs(o.x - q.x) < 1.9 * f / o.d && q.y > o.y - 4)) q.on = false; });
-  for (const q of list) {
-    const e = el.children[q.i], mine = !!(bets['w' + q.i] || bets['s' + q.i]); e.classList.toggle('bet-on', mine); e.classList.toggle('out', !!pose[q.i].wreck); e.style.opacity = q.on ? 1 : 0; if (!q.on) { LIFT[q.i] = null; continue; }
-    const h = mine ? 50 : 30, w = 58; let y = Math.max(q.y, state === 'bet' ? 110 : narrow ? 262 : 110); for (const o of placed) if (Math.abs(o.x - q.x) < w * 2 && y > o.y - o.h - 4 && y - h < o.y + 4) y = o.y - o.h - 6;      // подписи соседних машин не ложатся друг на друга
-    const x = Math.max(w + 4, Math.min(W - w - 4, q.x)), up = q.y - y; LIFT[q.i] = cutNow || LIFT[q.i] == null ? up : LIFT[q.i] + (up - LIFT[q.i]) * 0.15; placed.push({ x, y, h });
-    e.style.transform = `translate(${x.toFixed(1)}px, ${(q.y - LIFT[q.i]).toFixed(1)}px) translate(-50%, -100%)`; e.style.zIndex = 9 - placed.length;
-  }
-}
 function renderCards() {
   const old = document.activeElement, focus = $('cards').contains(old) ? (old.dataset.k ? `[data-k="${old.dataset.k}"]` : `[data-slot="${old.dataset.slot}"]`) : null;
   $('cards').innerHTML = CARS.map((c, i) => `<section class="car ${c.mine ? 'mine' : ''}" style="${vars(c)}">
@@ -541,7 +525,7 @@ function step(real) {
   const burn = plan ? [0, 1, 2].find((i) => plan.wreck[i]?.fire && t > plan.wreck[i].t + 1.2) : null;
   if (burn != null) { stage.fire.position.copy(pose[burn].pos); stage.fire.position.y += 1.4; stage.fire.intensity = 90 + 40 * Math.sin(time * 31) * Math.sin(time * 17); } else stage.fire.intensity = 0;
   if (bannerT > 0) { bannerT -= dt0; if (bannerT <= 0) $('banner').classList.remove('show'); }
-  const c = updateCamera(dt0); drawLabels(); const f = Math.min(1, dt > 0 ? sh / dt : 0);
+  const c = updateCamera(dt0), f = Math.min(1, dt > 0 ? sh / dt : 0);
   // положение камеры выдержку назад: между прошлым кадром и этим; на склейке смаза нет
   let blur = 0; pcam.position.copy(camera.position); pcam.quaternion.copy(camera.quaternion);
   if (!cutNow && f > 0) { pcam.position.lerp(lastP, f); pcam.quaternion.slerp(lastQ, f); trackAt(pose[c.main].s, 0, T); blur = Math.min(1, Math.abs((camera.position.x - pcam.position.x) * T.fx + (camera.position.z - pcam.position.z) * T.fz)); }
