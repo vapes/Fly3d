@@ -31,6 +31,7 @@ jobs:
           node oval/tools/check.mjs 500
           node oval/tools/check.mjs 500 2
           node night/tools/check.mjs
+          node surf/tools/check.mjs 300000
 
       - name: Build site folder
         run: |
@@ -48,6 +49,8 @@ jobs:
           cp -r oval/index.html oval/style.css oval/favicon.svg oval/src oval/fonts oval/tex _site/oval/
           mkdir _site/night
           cp -r night/index.html night/style.css night/src night/model _site/night/
+          mkdir _site/surf
+          cp -r surf/index.html surf/style.css surf/favicon.svg surf/src surf/fonts _site/surf/
           touch _site/.nojekyll
           node tools/stamp.mjs _site "$GITHUB_SHA"
 

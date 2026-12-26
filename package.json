@@ -13,6 +13,7 @@
     "roulette:rtp": "node roulette/tools/rtp.mjs",
     "roulette:check": "node roulette/tools/check.mjs 2000",
     "oval:check": "node oval/tools/check.mjs 2000",
+    "surf:check": "node surf/tools/check.mjs",
     "night:check": "node night/tools/check.mjs"
   }
 }

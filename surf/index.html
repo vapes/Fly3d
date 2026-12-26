@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Девятый вал — серфинг со ставками</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="fonts/oswald-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="top">
+    <div>
+      <h1>Девятый вал</h1>
+      <div id="history" aria-label="Последние волны"></div>
+    </div>
+    <div class="right">
+      <div id="balance">$0.00</div>
+      <div class="btns">
+        <button id="reset" hidden>Пополнить</button>
+        <button id="rules" class="icon" aria-label="Правила">?</button>
+        <button id="sound" class="icon" aria-label="Звук"></button>
+      </div>
+    </div>
+  </header>
+
+  <div id="call"></div>
+  <div id="banner" role="status"><div id="banner-title"></div><div id="banner-sub"></div></div>
+  <div id="fade"></div>
+
+  <footer id="panel">
+    <div id="info"><b id="wave-h"></b><span id="wave-trick"></span></div>
+    <div id="picks">
+      <button class="pick" data-pick="stand"><span>Устоит</span><b></b><small></small></button>
+      <button class="pick" data-pick="trick"><span>Сделает финт</span><b></b><small></small></button>
+      <button class="pick" data-pick="fall"><span>Упадёт</span><b></b><small></small></button>
+    </div>
+    <div id="row">
+      <div class="bet">
+        <button id="bet-minus" aria-label="Меньше">−</button>
+        <span><small>Ставка</small><i id="bet">$1.00</i></span>
+        <button id="bet-plus" aria-label="Больше">+</button>
+      </div>
+      <button id="skip">Пропустить волну</button>
+    </div>
+  </footer>
+
+  <div id="rules-modal" hidden>
+    <div class="card">
+      <h2>Как играть</h2>
+      <ol>
+        <li>Подходит волна. Видно её высоту, какой финт задумал серфер и коэффициенты.</li>
+        <li>Выберите размер ставки и нажмите на исход, серфер сразу пойдёт на волну:
+          <ul>
+            <li><b>Устоит</b>: не упадёт. Засчитывается и с финтом, и без.</li>
+            <li><b>Сделает финт</b>: исполнит трюк и приземлится на доску.</li>
+            <li><b>Упадёт</b>: вайпаут, в том числе при попытке финта.</li>
+          </ul>
+        </li>
+        <li>Не нравится волна? <b>Пропустите</b> её, это бесплатно. Придёт другая.</li>
+      </ol>
+      <p>Чем выше волна, тем чаще падения. Клавиши: <b>1</b>, <b>2</b>, <b>3</b> — ставка, <b>пробел</b> — пропустить, <b>← →</b> — размер ставки.</p>
+      <p class="note">Исход волны определён случайным числом ещё до ставки и от неё не зависит. Возврат игроку около 97% на любой ставке и любой волне, поэтому пропуск не меняет шансы. Серфер шатается и когда упадёт, и когда устоит: это ничего не подсказывает. Игра на виртуальные доллары, баланс хранится в этом браузере.</p>
+      <button id="rules-close">Понятно</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
