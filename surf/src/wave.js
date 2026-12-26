@@ -2,7 +2,7 @@
 // Гребень идёт вдоль X (серфер едет в +X), волна катится на камеру (+Z). Сечение (z, y) задано
 // контрольными точками для нескольких стадий: пологое плечо → крутая стенка → козырёк → труба → пена.
 import * as THREE from 'three';
-import { SKY_GLSL } from './sky.js';
+import { SKY, SKY_GLSL, SUN } from './sky.js';
 
 export const H0 = 3;            // высота, для которой построена сетка; дальше — масштаб по Y и Z
 const TROUGH = 3, TOP = 8;      // между этими точками сечения ездит серфер
@@ -47,124 +47,123 @@ export function section(x, u, out = [0, 0]) {
 }
 const foamAt = (x) => { const [a, b, k] = stageAt(x); return ST[a].f + (ST[b].f - ST[a].f) * k; };
 
-// Тайловая текстура: RG — уклон ряби, B — шум, A — пенная сетка
-function waterTexture(n = 256) {
-  const lattice = (per, s) => {
-    const v = new Float32Array(per * per);
-    let a = s;
-    for (let i = 0; i < v.length; i++) { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; v[i] = a / 2 ** 32; }
-    return (x, y) => {
-      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
-      const sx = fx * fx * fx * (fx * (fx * 6 - 15) + 10), sy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
-      const g = (i, j) => v[(((j % per) + per) % per) * per + (((i % per) + per) % per)];
-      const p = g(xi, yi) + (g(xi + 1, yi) - g(xi, yi)) * sx, q = g(xi, yi + 1) + (g(xi + 1, yi + 1) - g(xi, yi + 1)) * sx;
-      return p + (q - p) * sy;
-    };
-  };
-  const oct = [4, 8, 16, 32, 64].map((p, i) => [p, lattice(p, 77 + i * 991), 0.5 ** i]);
-  const h = new Float32Array(n * n);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    let s = 0, w = 0;
-    for (const [p, f, a] of oct) { s += f(x / n * p, y / n * p) * a; w += a; }
-    h[y * n + x] = s / w;
-  }
-  // пена: границы ячеек Вороного двух масштабов
-  const cells = (per, s) => {
-    const pts = []; let a = s;
-    const rnd = () => { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; return a / 2 ** 32; };
-    for (let i = 0; i < per * per; i++) pts.push([rnd(), rnd()]);
-    return (x, y) => {
-      const xi = Math.floor(x), yi = Math.floor(y); let d1 = 9, d2 = 9;
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-        const c = pts[((yi + j + per) % per) * per + ((xi + i + per) % per)];
-        const d = Math.hypot(xi + i + c[0] - x, yi + j + c[1] - y);
-        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-      }
-      return d2 - d1;
-    };
-  };
-  const c1 = cells(9, 5), c2 = cells(21, 9);
-  const data = new Uint8Array(n * n * 4);
-  const at = (x, y) => h[((y + n) % n) * n + ((x + n) % n)];
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const o = (y * n + x) * 4, wob = (at(x, y) - 0.5) * 1.6;
-    const px = x / n + wob * 0.05, py = y / n + (at(y, x) - 0.5) * 0.08;
-    const w = Math.min(c1(px * 9, py * 9), 0.35 + c2(px * 21, py * 21) * 0.8);
-    data[o] = clamp(128 + (at(x + 1, y) - at(x - 1, y)) * 1500, 0, 255);
-    data[o + 1] = clamp(128 + (at(x, y + 1) - at(x, y - 1)) * 1500, 0, 255);
-    data[o + 2] = clamp((at(x, y) - 0.2) / 0.6 * 255, 0, 255);
-    data[o + 3] = clamp((1 - w * 1.7) * 255, 0, 255);
-  }
-  const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
-  return t;
+// Тайловая карта воды, печётся на видеокарте один раз: RG — уклон ряби, B — высота, A — структура пены
+function waterTexture(renderer, n) {
+  const rt = new THREE.WebGLRenderTarget(n, n, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, depthBuffer: false, anisotropy: 8 });
+  const mat = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: /* glsl */`precision highp float; varying vec2 vU;
+uvec2 pcg(uvec2 v){ v = v * 1664525u + 1013904223u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; return v; }
+vec2 h2(ivec2 p, int per, int s){ p = ((p % per) + per) % per; return vec2(pcg(uvec2(p + s * 131))) / 4294967295.0; }
+float gn(vec2 p, int per, int s){ ivec2 i = ivec2(floor(p)); vec2 f = fract(p), u = f*f*f*(f*(f*6.0-15.0)+10.0); float r[4];
+  for (int k = 0; k < 4; k++) { ivec2 o = ivec2(k & 1, k >> 1); float a = h2(i + o, per, s).x * 6.2831853; r[k] = dot(vec2(cos(a), sin(a)), f - vec2(o)); }
+  return mix(mix(r[0], r[1], u.x), mix(r[2], r[3], u.x), u.y) * 1.5; }
+float height(vec2 u){ // острые гребешки, широкие ложбины
+  vec2 w = u + 0.018 * vec2(gn(u * 5.0, 5, 11), gn(u * 5.0, 5, 12)); float s = 0.0, a = 0.5, t = 0.0; int p = 4;
+  for (int o = 0; o < 6; o++) { float q = gn(w * float(p), p, o); s += a * (o < 4 ? 1.0 - 1.7 * sqrt(q * q + 0.012) : 0.5 + q); t += a; a *= 0.53; p *= 2; }
+  return s / t; }
+vec2 wor(vec2 p, int per, int s){ ivec2 i = ivec2(floor(p)); vec2 f = fract(p); float a = 9.0, b = 9.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 d = vec2(x, y) + h2(i + ivec2(x, y), per, s) - f; float q = dot(d, d); if (q < a) { b = a; a = q; } else b = min(b, q); }
+  return sqrt(vec2(a, b)); }
+float foam(vec2 u){ // рваная сеть: перемычки между пузырями нескольких размеров
+  vec2 w = u + 0.03 * vec2(gn(u * 6.0, 6, 31), gn(u * 6.0, 6, 32)) + 0.010 * vec2(gn(u * 22.0, 22, 33), gn(u * 22.0, 22, 34));
+  float r = 0.0, a = 0.46; int p = 7;
+  for (int o = 0; o < 4; o++) { vec2 q = wor(w * float(p), p, 50 + o); r += a * (1.0 - smoothstep(0.0, 0.55, q.y - q.x)); a *= 0.62; p = p * 2 + 1; }
+  float big = 0.5 + gn(u * 5.0, 5, 71) + 0.5 * gn(u * 11.0, 11, 72);
+  return clamp(r * 0.62 + big * 0.42, 0.0, 1.0); }
+void main(){ float e = 1.0 / ${n}.0, h = height(vU);
+  gl_FragColor = vec4((height(vU + vec2(e, 0.0)) - h) / e, (height(vU + vec2(0.0, e)) - h) / e, h, foam(vU)); }` });
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sc = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  q.frustumCulled = false; sc.add(q); renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(null); mat.dispose();
+  return rt.texture;
 }
 
 const VERT = /* glsl */`
-attribute float aS, aFoam, aThin, aRise;
+attribute float aS, aFoam, aThin, aRise, aShade, aLip;
 uniform sampler2D uTex; uniform vec2 uFlow; uniform float uTime;
-varying vec3 vW, vN; varying vec2 vUv; varying float vFoam, vThin, vRise;
+varying vec3 vW, vN; varying vec2 vUv; varying float vFoam, vThin, vRise, vShade, vLip;
 void main() {
   vUv = vec2(position.x, aS) - uFlow;
-  vFoam = aFoam; vThin = aThin; vRise = aRise;
-  vec3 n = normalize(normalMatrix2 * normal);
+  vFoam = aFoam; vThin = aThin; vRise = aRise; vShade = aShade; vLip = aLip;
+  vec3 n = normalize(mat3(modelMatrix) * normal);
   vec4 w = modelMatrix * vec4(position, 1.0);
-  float k = texture2D(uTex, vUv * 0.045).b + 0.6 * texture2D(uTex, vUv * 0.13 + uTime * 0.03).b - 0.8;
-  w.xyz += n * k * (aFoam * aFoam * 1.5 * aRise + 0.12);
-  w.y += (sin(w.x * 0.11 + uTime * 0.7) + sin(w.z * 0.16 - w.x * 0.05 + uTime)) * 0.16 * smoothstep(8.0, 40.0, abs(w.z));
+  float k = textureLod(uTex, vUv * 0.045, 2.0).b - 0.55;
+  float k2 = textureLod(uTex, vUv * 0.16 + uTime * 0.03, 2.0).b - 0.55;
+  w.xyz += n * ((k * 2.4 + k2 * 1.5) * aFoam * aFoam * smoothstep(0.0, 0.35, aRise) * (1.0 - 0.93 * smoothstep(0.05, 0.4, aLip + aThin * 0.35)) + k * 0.24 * (1.0 - aLip) + k2 * 0.05);
+  float far = smoothstep(8.0, 40.0, abs(w.z));
+  w.y += (sin(w.x * 0.11 + uTime * 0.7) + sin(w.z * 0.16 - w.x * 0.05 + uTime) + 0.6 * sin(w.x * 0.31 + w.z * 0.22 - uTime * 1.3)) * 0.17 * far;
   vW = w.xyz; vN = n;
   gl_Position = projectionMatrix * viewMatrix * w;
-}`.replace('normalMatrix2', 'mat3(modelMatrix)');
+}`;
 const FRAG = /* glsl */`
-uniform sampler2D uTex; uniform float uTime;
-varying vec3 vW, vN; varying vec2 vUv; varying float vFoam, vThin, vRise;
+uniform sampler2D uTex; uniform float uTime; uniform vec4 uRider;
+varying vec3 vW, vN; varying vec2 vUv; varying float vFoam, vThin, vRise, vShade, vLip;
 ${SKY_GLSL}
 void main() {
-  vec3 V = normalize(cameraPosition - vW);
-  float dist = length(cameraPosition - vW);
-  vec3 N = normalize(vN);
-  if (dot(N, V) < 0.0) N = -N;
+  vec3 toCam = cameraPosition - vW; float dist = length(toCam); vec3 V = toCam / dist;
+  // кромка козырька рвётся на нити
+  vec4 thread = texture2D(uTex, vUv * vec2(0.42, 0.10));
+  if (vLip * 0.95 + (thread.b - 0.55) * 0.9 + (thread.a - 0.5) * 0.5 > 0.98) discard;
+
+  vec3 N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
   vec3 T = normalize(vec3(1.0, 0.0, 0.0) - N * N.x), S = cross(N, T);
-  vec4 a = texture2D(uTex, vUv * vec2(0.16, 0.11)), b = texture2D(uTex, vUv.yx * 0.041 + uTime * 0.008), c = texture2D(uTex, vUv * 0.55 + uTime * 0.02);
-  vec2 g = (a.rg - 0.5) * 0.9 + (b.rg - 0.5) * 1.0 + (c.rg - 0.5) * 0.45;
-  g *= mix(1.0, 0.35, smoothstep(20.0, 160.0, dist));
-  vec3 Nb = normalize(N - T * g.x * 0.55 - S * g.y * 0.55);
+  vec4 a = texture2D(uTex, vUv * vec2(0.055, 0.075)), b = texture2D(uTex, vUv.yx * 0.021 + uTime * 0.005),
+       c = texture2D(uTex, vUv * vec2(0.23, 0.29) + uTime * 0.016), d = texture2D(uTex, vUv.yx * 0.83 - uTime * 0.05);
+  float up = clamp(vRise, 0.0, 1.0), calm = mix(1.0, 0.55, smoothstep(0.1, 0.6, up));
+  vec2 g = (b.rg * 0.026 + a.rg * 0.030 * calm + c.rg * 0.017 * calm + d.gr * 0.007 * calm) * mix(1.0, 0.5, smoothstep(15.0, 120.0, dist));
 
-  float up = clamp(vRise, 0.0, 1.0);
-  float fr = 0.02 + 0.98 * pow(1.0 - max(dot(Nb, V), 0.0), 5.0);
-  vec3 R = reflect(-V, Nb); R.y = abs(R.y);
-  vec3 refl = skyColor(R, 0.0);
+  // ---- пена ----
+  vec2 fu = mix(vUv * vec2(0.075, 0.085), vUv * vec2(0.10, 0.042), smoothstep(0.05, 0.35, up));
+  float f1 = texture2D(uTex, fu).a, f2 = texture2D(uTex, vUv * vec2(0.27, 0.21) + 0.37).a, f3 = texture2D(uTex, vUv * 0.9 + 0.11).a;
+  float ft = f1 * 0.55 + f2 * 0.28 + f3 * 0.17;
+  float near = 1.0 - smoothstep(-6.0, 14.0, vW.x);
+  float cov = max(vFoam * 0.92, (0.10 + 0.25 * near) * smoothstep(0.02, 0.4, up) + 0.14 * smoothstep(0.45, 0.8, b.b));
+  float foam = smoothstep(0.93 - cov, 1.10 - cov * 0.92, ft);
+  float veil = smoothstep(0.70 - cov, 1.25 - cov, ft) * 0.75;     // пузырьки под поверхностью
+  foam *= mix(1.0, 0.6, smoothstep(60.0, 250.0, dist));
 
-  // толща: тёмная у подошвы, бирюзовая вверху, светится там, где тонко и солнце за волной
-  vec3 body = mix(vec3(0.004, 0.065, 0.10), vec3(0.008, 0.27, 0.29), smoothstep(0.0, 0.85, up + (b.b - 0.5) * 0.25));
-  float back = pow(max(dot(-V, SUN), 0.0), 2.0);
-  body += vec3(0.05, 0.62, 0.46) * vThin * (0.28 + 0.9 * back) * (0.75 + 0.5 * a.b);
-  body += vec3(0.02, 0.10, 0.09) * max(dot(Nb, SUN), 0.0);
-  vec3 col = mix(body, refl, fr * 0.85);
-  col += vec3(1.0, 0.82, 0.55) * pow(max(dot(R, SUN), 0.0), 260.0) * 5.0;
+  vec3 Nw = normalize(N - (T * g.x + S * g.y) * mix(1.0, 0.6, foam));
+  vec3 Nf = normalize(N - (T * (c.r * 0.075 + d.g * 0.03 + a.r * 0.10 * vFoam) + S * (c.g * 0.075 + d.r * 0.03 + a.g * 0.10 * vFoam)));
 
-  // пена: прожилки, которые утягивает вверх по стенке, и сплошная белая вода у трубы
-  float web = texture2D(uTex, vUv * vec2(0.21, 0.075)).a;
-  float web2 = texture2D(uTex, vUv * vec2(0.52, 0.27) + 0.37).a;
-  float lace = smoothstep(0.62, 1.0, web * 0.72 + web2 * 0.36) * (0.16 + 0.5 * up) * mix(1.0, 0.3, smoothstep(-3.0, 9.0, vW.x)) * smoothstep(0.3, 0.75, b.b + up * 0.15);
-  float solid = smoothstep(0.35, 0.8, vFoam * 1.15 + (web2 - 0.45) * 0.45 + (a.b - 0.5) * 0.5);
-  float foam = clamp(max(lace, solid) * mix(1.0, 0.5, smoothstep(50.0, 200.0, dist)), 0.0, 1.0);
-  float lit = 0.55 + 0.35 * Nb.y + 0.35 * max(dot(Nb, SUN), 0.0) + (c.b - 0.5) * 0.35 + (a.b - 0.5) * 0.3;
-  vec3 fc = mix(vec3(0.34, 0.55, 0.66), vec3(1.0, 0.94, 0.86), clamp(lit, 0.0, 1.0));
+  // ---- тень волны на себе и тень серфера ----
+  vec3 q = vW - uRider.xyz; float along = dot(q, SUN); vec3 perp = q - SUN * along;
+  float rs = uRider.w * (1.0 - smoothstep(-0.2, 0.3, along)) * (1.0 - smoothstep(0.12, 0.62, length(perp * vec3(0.75, 1.0, 1.0))));
+  float shade = vShade * (1.0 - 0.75 * rs);
+
+  // ---- вода ----
+  // рябь под скользящим углом не должна отворачиваться от камеры: мягко прижимаем нормаль, иначе пятна
+  float nv0 = dot(Nw, V), nv1 = 0.5 * (nv0 + sqrt(nv0 * nv0 + 0.03)); Nw = normalize(Nw + V * (nv1 - nv0));
+  float NV = max(dot(Nw, V), 0.0), fr = 0.02 + 0.80 * pow(1.0 - NV, 5.0);
+  vec3 R = reflect(-V, Nw); float below = 1.0 - smoothstep(-0.45, 0.05, R.y);
+  R.y = sqrt(R.y * R.y + 0.045); R = normalize(R);              // мелкая рябь отражает не горизонт, а небо над ним
+  float ld = 5.0 + 1.0 * smoothstep(10.0, 100.0, dist);
+  vec3 refl = 0.25 * (sampleSky(normalize(R + vec3(0.12, 0.05, 0.05)), ld) + sampleSky(normalize(R + vec3(-0.12, 0.12, 0.04)), ld) + sampleSky(normalize(R + vec3(0.05, 0.22, -0.12)), ld) + sampleSky(normalize(R + vec3(-0.05, 0.0, -0.05)), ld));
+  refl = mix(refl, vec3(0.03, 0.12, 0.13), max(below * 0.8, (1.0 - vShade) * 0.55));
+  float sunIn = 0.35 + 0.65 * shade * max(dot(N, SUN) * 0.6 + 0.4, 0.0);
+  vec3 body = mix(vec3(0.004, 0.030, 0.045), vec3(0.014, 0.118, 0.128), smoothstep(-0.05, 0.75, up + (b.b - 0.55) * 0.3)) * (0.5 + 1.1 * sunIn);
+  float glow = vThin * (0.55 + 0.45 * vShade) * (0.6 + 0.8 * a.b);
+  body += vec3(0.022, 0.160, 0.155) * glow * (0.55 + 0.9 * pow(1.0 - NV, 1.5));
+  body = mix(body, vec3(0.13, 0.36, 0.36) * (0.45 + 0.75 * sunIn), veil);
+  vec3 col = mix(body, refl, fr * (1.0 - 0.6 * veil));
+  vec3 Hv = normalize(V + SUN); float r2 = mix(0.012, 0.05, smoothstep(10.0, 120.0, dist)), nh = max(dot(Nw, Hv), 0.0), dn = nh * nh * (r2 - 1.0) + 1.0;
+  col += SUN_COL * shade * min(r2 / (3.1416 * dn * dn), 60.0) * (0.02 + 0.98 * pow(1.0 - max(dot(V, Hv), 0.0), 5.0)) * 0.35 * max(dot(Nw, SUN), 0.0);
+
+  // ---- освещение пены ----
+  float cav = 0.62 + 0.38 * smoothstep(0.35, 0.75, c.b * 0.6 + a.b * 0.4);
+  vec3 fc = 0.62 * cav * (SUN_COL * 0.62 * shade * (max(dot(Nf, SUN), 0.0) * 0.8 + 0.2) + sampleSky(normalize(Nf + vec3(0.0, 0.6, 0.0)), 7.0) * vec3(1.25, 1.1, 0.92) * 1.05);
   col = mix(col, fc, foam);
 
-  vec3 dir = normalize(vec3(-V.x, 0.015, -V.z));
-  col = mix(col, skyColor(dir, 0.0), 1.0 - exp(-pow(dist / 210.0, 2.0)));
+  vec3 hz = sampleSky(normalize(vec3(-V.x, 0.02, -V.z)), 4.0);
+  col = mix(col, hz, 1.0 - exp(-pow(dist / 330.0, 1.6)));
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
 export class Wave {
-  constructor(low) {
-    const xs = [], cols = low ? 120 : 200, sub = low ? 6 : 10;
+  constructor(low, renderer) {
+    const xs = [], cols = low ? 170 : 360, sub = low ? 9 : 18;
     for (let i = 0; i <= cols; i++) { const k = (i / cols) * 2 - 1; xs.push(Math.sign(k) * (Math.abs(k) * 22 + Math.abs(k) ** 5 * 380) - 3); }
     const us = [];
     for (let i = 0; i < N_PT - 1; i++) {
@@ -172,7 +171,7 @@ export class Wave {
       for (let j = 0; j < n; j++) { const t = j / n; us.push(i + (i === 0 ? 1 - (1 - t) ** 2.4 : i === N_PT - 2 ? t ** 2.4 : t)); }
     }
     us.push(N_PT - 1);
-    const W = us.length, pos = [], aS = [], aF = [], aT = [], aR = [], idx = [], q = [0, 0];
+    const W = us.length, pos = [], aS = [], aF = [], aT = [], aR = [], aL = [], aSh = [], idx = [], q = [0, 0];
     for (const x of xs) {
       let s = 0, pz = 0, py = 0;
       const row = [];
@@ -188,11 +187,28 @@ export class Wave {
         const near = clamp((4 - x) / 5, 0, 1);
         const lip = Math.exp(-((u - 10.3) ** 2) / 0.35) * near;
         const land = u < 5 && u > 1.5 ? clamp((-5.5 - x) / 5, 0, 1) * Math.exp(-((u - 3.4) ** 2) / 1.6) : 0;
-        const inside = u > 4.5 && u < 9.5 && x > -17 ? 0.25 : 1;     // внутри трубы чисто
+        const inside = u > 4.5 && u < 9.5 && x > -17 ? 0.35 : 1;     // внутри трубы чище
         aF.push(clamp(Math.max(foam * Math.min(1, bump * 2.2) * inside, lip * 0.95, land), 0, 1));
         aT.push(clamp(Math.exp(-((u - 9.3) ** 2) / 4.5) * clamp((26 - x) / 22, 0.12, 1), 0, 1));
         aR.push(q[1]);
+        aL.push(Math.exp(-((u - TIP) ** 2) / 0.42) * near);
       });
+      // самозатенение: луч к солнцу в плоскости сечения упирается в козырёк или гребень
+      const o = pos.length / 3 - W, k = us.findIndex((u) => u >= 2), e = us.findIndex((u) => u >= 15);
+      for (let j = 0; j < W; j++) {
+        const z = pos[(o + j) * 3 + 2], y = pos[(o + j) * 3 + 1]; let lit = 0;
+        for (let t = -2; t <= 2; t++) {
+          const dz = SUN.z + t * 0.05, dy = SUN.y - Math.abs(t) * 0.02; let hit = false;
+          for (let i = k; i < e && !hit; i += 2) {
+            if (Math.abs(i - j) < 5) continue;
+            const z1 = pos[(o + i) * 3 + 2] - z, y1 = pos[(o + i) * 3 + 1] - y, z2 = pos[(o + i + 2) * 3 + 2] - z, y2 = pos[(o + i + 2) * 3 + 1] - y;
+            const c1 = dz * y1 - dy * z1, c2 = dz * y2 - dy * z2;
+            if (c1 * c2 < 0) { const m = c1 / (c1 - c2); if ((z1 + (z2 - z1) * m) * dz + (y1 + (y2 - y1) * m) * dy > 0.12) hit = true; }
+          }
+          lit += hit ? 0.12 : 1;
+        }
+        aSh.push(lit / 5);
+      }
       // нормируем длину дуги, чтобы текстура совпадала у подошвы во всех столбцах
       const base = row[us.findIndex((u) => u >= 3)];
       for (const v of row) aS.push(v - base);
@@ -207,8 +223,10 @@ export class Wave {
     g.setAttribute('aFoam', new THREE.Float32BufferAttribute(aF, 1));
     g.setAttribute('aThin', new THREE.Float32BufferAttribute(aT, 1));
     g.setAttribute('aRise', new THREE.Float32BufferAttribute(aR, 1));
+    g.setAttribute('aShade', new THREE.Float32BufferAttribute(aSh, 1));
+    g.setAttribute('aLip', new THREE.Float32BufferAttribute(aL, 1));
     g.setIndex(idx); g.computeVertexNormals();
-    this.uniforms = { uTex: { value: waterTexture() }, uFlow: { value: new THREE.Vector2() }, uTime: { value: 0 } };
+    this.uniforms = { ...SKY, uTex: { value: waterTexture(renderer, low ? 512 : 1024) }, uRider: { value: new THREE.Vector4(0, -99, 0, 0) }, uFlow: { value: new THREE.Vector2() }, uTime: { value: 0 } };
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms, side: THREE.DoubleSide }));
     this.mesh.frustumCulled = false;
     this.H = H0; this.bx = 0;       // высота волны, м; сдвиг трубы вперёд, м

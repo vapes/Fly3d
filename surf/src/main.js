@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { BETS, TRICKS, makeWave, payoutCents, randomSeed } from './game.js';
-import { SUN, buildSky, buildIslands } from './sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SUN, loadSky, buildSky, buildIslands } from './sky.js';
 import { Wave, TIP } from './wave.js';
 import { Surfer } from './surfer.js';
 import { Spray, Trail } from './fx.js';
@@ -18,26 +22,38 @@ const mix = (a, b, k) => a + (b - a) * k;
 const damp = (a, b, r, dt) => mix(a, b, 1 - Math.exp(-r * dt));
 
 // ---------- сцена ----------
-const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, powerPreference: 'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: low, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let ratio = Math.min(devicePixelRatio || 1, low ? 1.5 : 2);
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, 0.1, 900);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.15, 1200);
+const surfer = new Surfer();
+try { await Promise.all([loadSky(), surfer.load()]); } catch (e) { $('load').textContent = 'Не удалось загрузить игру. Обновите страницу.'; throw e; }
 {
   const s = new THREE.Scene(); s.add(buildSky());
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(s, 0.03).texture; scene.environmentIntensity = 0.8; pm.dispose();
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(s, 0.02, 0.1, 1000).texture; scene.environmentIntensity = 0.95; pm.dispose();
 }
 scene.add(buildSky(), buildIslands());
-const sun = new THREE.DirectionalLight(0xffd9a0, 3.2); sun.position.copy(SUN).multiplyScalar(50);
-const fill = new THREE.DirectionalLight(0xfff0dc, 1.7); fill.position.set(14, 9, 20);
-scene.add(sun, fill, new THREE.HemisphereLight(0xbfe4f0, 0x0a6a70, 0.9));
-const wave = new Wave(low), surfer = new Surfer(), spray = new Spray(low ? 800 : 1800), trail = new Trail();
+const sun = new THREE.DirectionalLight(0xfff0dc, 3.6);
+sun.castShadow = true; sun.shadow.mapSize.setScalar(low ? 512 : 1024); sun.shadow.bias = -0.002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
+Object.assign(sun.shadow.camera, { left: -1.8, right: 1.8, top: 1.8, bottom: -1.8, near: 1, far: 20 });
+// свет, отражённый от воды снизу
+scene.add(sun, sun.target, new THREE.HemisphereLight(0x8fa9bd, 0x3c8288, 1.5));
+const wave = new Wave(low, renderer), spray = new Spray(low ? 1600 : 5200, wave.uniforms.uTex.value), trail = new Trail();
 trail.mesh.material.uniforms.uTex = wave.uniforms.uTex;
 scene.add(wave.mesh, trail.mesh, surfer.group, spray.points);
+let composer = null;
+if (!low) {
+  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  composer.addPass(new RenderPass(scene, camera)); composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.6, 1.6)); composer.addPass(new OutputPass());
+}
+const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
 
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(ratio); renderer.setSize(w, h, false);
-  camera.aspect = w / h; camera.fov = clamp(47 + (1.2 - w / h) * 24, 42, 66);
+  if (composer) { composer.setPixelRatio(ratio); composer.setSize(w, h); }
+  camera.aspect = w / h; camera.fov = clamp(37 + (1.2 - w / h) * 24, 33, 56);
   camera.setViewOffset(w, h, 0, h * (w < h ? 0.13 : 0.11), w, h);   // приподнимаем картинку над панелью
   spray.uniforms.uScale.value = h * ratio / (2 * Math.tan(camera.fov * Math.PI / 360));
 }
@@ -234,7 +250,7 @@ function step(real) {
     for (let i = Math.floor(n + Math.random()); i > 0; i--) {
       const c = V3(-0.8 + Math.random() * 0.8, 0.02, 0.1).applyQuaternion(surfer.quat).add(surfer.pos), d = -Math.sign(turn) * (1 + load2 * 3.4) * Math.random();
       const drop = Math.random() < 0.5;
-      spray.add(c.x, c.y, c.z, -3 - Math.random() * 4, S.y * d + 0.8 + Math.random() * (0.6 + load2 * 2), S.z * d + 0.4 + Math.random(), drop ? 0.05 : 0.16 + load2 * 0.25, 0.4 + Math.random() * 0.5, 0.6, drop ? 1 : 0);
+      spray.add(c.x, c.y, c.z, -3 - Math.random() * 4, S.y * d + 0.8 + Math.random() * (0.6 + load2 * 2), S.z * d + 0.4 + Math.random(), drop ? 0.02 + Math.random() * 0.02 : 0.3 + load2 * 0.35, 0.4 + Math.random() * 0.5, drop ? 0.8 : 0.28, drop ? 1 : 0);
     }
     trail.update(dt, wave, v, 9, true);
   } else trail.update(dt, wave, Math.min(v, 1), 9, false);
@@ -245,12 +261,14 @@ function step(real) {
 
   // спрей с козырька и взрыв белой воды там, где он падает
   const emit = (rate, f) => { for (let i = Math.floor(rate * dt + Math.random()); i > 0; i--) f(); };
-  const sc = low ? 0.5 : 1, hk = wave.H / 4;
-  emit(150 * sc, () => { const x = wave.bx + 3 - Math.random() * 15; wave.at(x, TIP + 0.3 + Math.random(), tmp); spray.add(tmp.x, tmp.y, tmp.z, -4 * Math.random(), 0.6 + Math.random() * 1.6, -1.5 - Math.random() * 2.5, (0.14 + Math.random() * 0.4) * hk, 0.5 + Math.random() * 0.7, 0.32, Math.random() < 0.25 ? 1 : 0, 4); });
-  emit(170 * sc, () => { const x = wave.bx - 8 - Math.random() * 24; tmp.set(x, 0.2 + Math.random() * wave.H * 0.35, wave.H * (1.5 + Math.random() * 1.5)); const d = Math.random() < 0.35; spray.add(tmp.x, tmp.y, tmp.z, -4 - Math.random() * 3, (1.5 + Math.random() * 4.5) * hk ** 0.5, Math.random() * 3 - 0.5, d ? 0.07 : (0.5 + Math.random() * 1.1) * hk, 0.6 + Math.random() * 0.8, d ? 0.9 : 0.4, d ? 1 : 0, 8); });
+  const sc = low ? 0.35 : 1, hk = wave.H / 4;
+  emit(620 * sc, () => { const x = wave.bx + 3 - Math.random() * 15; wave.at(x, TIP + 0.3 + Math.random(), tmp); spray.add(tmp.x, tmp.y, tmp.z, -4 * Math.random(), 0.6 + Math.random() * 1.6, -1.5 - Math.random() * 2.5, 0.016 + Math.random() * 0.03, 0.5 + Math.random() * 0.8, 0.8, 1, 5); if (Math.random() < 0.3) spray.add(tmp.x, tmp.y, tmp.z, -4 * Math.random(), 0.5 + Math.random(), -1.5 - Math.random() * 2, (0.25 + Math.random() * 0.5) * hk, 0.5 + Math.random() * 0.6, 0.3, 0, 3); });
+  emit(520 * sc, () => { const x = wave.bx - 8 - Math.random() * 24; tmp.set(x, 0.2 + Math.random() * wave.H * 0.35, wave.H * (1.5 + Math.random() * 1.5)); const d = Math.random() < 0.35; spray.add(tmp.x, tmp.y, tmp.z, -4 - Math.random() * 3, (1.5 + Math.random() * 4.5) * hk ** 0.5, Math.random() * 3 - 0.5, d ? 0.07 : (0.5 + Math.random() * 1.1) * hk, 0.6 + Math.random() * 0.8, d ? 0.9 : 0.4, d ? 1 : 0, 8); });
   // там, куда бьёт козырёк
-  emit(230 * sc, () => { const x = wave.bx - 5.5 - Math.random() * 10; tmp.set(x, Math.random() * 0.6, wave.H * (1.6 + Math.random() * 0.8)); spray.add(tmp.x, tmp.y, tmp.z, -2 - Math.random() * 4, (1.5 + Math.random() * 4.5) * hk ** 0.5, Math.random() * 2.5, (0.5 + Math.random()) * hk, 0.7 + Math.random() * 0.7, 1, 0, 7); });
+  emit(620 * sc, () => { const x = wave.bx - 5.5 - Math.random() * 10; tmp.set(x, Math.random() * 0.6, wave.H * (1.6 + Math.random() * 0.8)); spray.add(tmp.x, tmp.y, tmp.z, -2 - Math.random() * 4, (1.5 + Math.random() * 4.5) * hk ** 0.5, Math.random() * 2.5, (0.5 + Math.random()) * hk, 0.7 + Math.random() * 0.7, 1, 0, 7); });
   spray.update(dt);
+  const c0 = surfer.p.pelvis; wave.uniforms.uRider.value.set(c0.x, c0.y, c0.z, 1);
+  sun.target.position.copy(c0); sun.position.copy(SUN).multiplyScalar(9).add(c0);
 
   // камера
   const tall = innerWidth < innerHeight, inTube = state === 'ride' && kind === 'tube' && rt > 1.9 && rt < 4.9 && !surfer.doll;
@@ -258,9 +276,9 @@ function step(real) {
   const foc = surfer.doll ? tmp.copy(surfer.p.pelvis).setY(Math.max(surfer.p.pelvis.y, 0.6)) : tmp.copy(surfer.pos).add(V3(0, 0.75, 0));
   foc.x = clamp(foc.x, -2.5, 2); seen.lerp(foc, 1 - Math.exp(-dtS * 5));
   const off = tall ? 1.18 : 1;
-  const want = V3((6.6 + Math.sin(time * 0.21) * 0.9) * off, 1.5 + wave.H * 0.26 + Math.sin(time * 0.33) * 0.25, wave.H * 0.85 + 5.6 * off);
+  const want = V3((8.2 + Math.sin(time * 0.21) * 1.0) * off, 1.0 + wave.H * 0.24 + Math.sin(time * 0.33) * 0.25, wave.H * 0.85 + 7.2 * off);
   if (flying) want.add(V3(-1.4, 0.5, -0.4));
-  want.lerp(V3(9.2, wave.H * 0.36, wave.H * 0.82), tubeCam);
+  want.lerp(V3(11, wave.H * 0.36, wave.H * 0.82), tubeCam);
   cam.lerp(want, 1 - Math.exp(-dtS * 2.4));
   camera.position.copy(cam); look.copy(seen); look.x -= 0.9; look.y += 0.1;
   if (shake > 0.005 && !calm) { camera.position.x += (Math.random() - 0.5) * shake * 0.5; camera.position.y += (Math.random() - 0.5) * shake * 0.5; }
@@ -272,7 +290,7 @@ let slowNow = 1, last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
   const ms = Math.min(200, now - last); last = now;
-  step(Math.min(0.05, ms / 1000)); renderer.render(scene, camera);
+  step(Math.min(0.05, ms / 1000)); draw();
   // не тянет — снижаем разрешение
   if (!document.hidden) { acc += ms; if (++frames === 90) { if (acc / 90 > 26 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.8); resize(); } frames = 0; acc = 0; } }
 }
@@ -296,6 +314,7 @@ addEventListener('keydown', (e) => {
 });
 document.addEventListener('visibilitychange', () => { audio.pause(document.hidden); last = performance.now(); });
 
+$('load').remove();
 soundIcon(); offer(); wave.H = H; board(0); surfer.pos.copy(P); surfer.quat.copy(Q);
-window.__surf = { step: (n, dt = 1 / 60) => { for (let i = 0; i < n; i++) step(dt); renderer.render(scene, camera); }, wave, surfer, camera, get state() { return { state, rt, kind, balance, cur, bet }; } };
+window.__surf = { step: (n, dt = 1 / 60) => { for (let i = 0; i < n; i++) step(dt); draw(); }, wave, surfer, camera, get state() { return { state, rt, kind, balance, cur, bet }; } };
 if (!q.has('manual')) requestAnimationFrame(loop);
